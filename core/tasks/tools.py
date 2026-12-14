@@ -29,7 +29,9 @@ from core import outcome
 
 _WEB = {"web_search", "search_web", "fetch_page"}
 KNOWN = ("search_web", "web_search", "fetch_page", "notes", "write_file", "file_processor",
-         "recall_memory")
+         "recall_memory", "search_knowledge")
+# The user's own data. Never given to an agent that can reach the web — see THE RULES.
+_PRIVATE = {"recall_memory", "search_knowledge"}
 _MAX_WRITE = 2_000_000
 
 _DECLS = {
@@ -76,6 +78,16 @@ _DECLS = {
             "content": {"type": "STRING"}},
             "required": ["path", "content"]},
     },
+    "search_knowledge": {
+        "name": "search_knowledge",
+        "description": ("Search the user's own documents (their knowledge base) and get the "
+                        "most relevant passages with their source document. Use it before "
+                        "writing anything those documents could cover, and quote them."),
+        "parameters": {"type": "OBJECT", "properties": {
+            "query": {"type": "STRING", "description": "the question or topic"},
+            "count": {"type": "INTEGER", "description": "passages, 1-10 (default 6)"}},
+            "required": ["query"]},
+    },
     "recall_memory": {
         "name": "recall_memory",
         "description": "Look up a stored fact about the user. Empty query lists all.",
@@ -102,8 +114,10 @@ class TaskTools:
         dropped = [n for n in wanted if n not in KNOWN]
         if dropped:
             log(f"[Tasks] not available to background agents: {', '.join(dropped)}")
-        if _WEB & set(names) and "recall_memory" in names:
-            names.remove("recall_memory")
+        if _WEB & set(names):
+            for private in _PRIVATE & set(names):
+                names.remove(private)
+                log(f"[Tasks] {private} withheld: this agent can reach the web")
         self.names = names
         self._borrowed: dict = {}
         # Called with (requested_url, document) for every page read in full —
@@ -161,6 +175,15 @@ class TaskTools:
             if name == "recall_memory":
                 from memory.memory_manager import search_memory
                 return search_memory(str(args.get("query") or ""), limit=8)
+            if name == "search_knowledge":
+                from memory import knowledge as kb
+                kb.sync(log=self._log)
+                try:
+                    k = max(1, min(10, int(args.get("count") or 6)))
+                except (TypeError, ValueError):
+                    k = 6
+                found = kb.search(str(args.get("query") or ""), k=k)
+                return kb.format_results(found, 8000) if found else "Nothing in the knowledge base matches."
             from core.action_loader import _call_handler
             if name == "file_processor":
                 if str(args.get("action") or "").lower() in ("run", "test"):

@@ -30,7 +30,8 @@ import random
 
 import numpy as np
 from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+from PyQt6.QtGui import (QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen,
+                         QPolygonF, QRadialGradient)
 
 from core.avatar_mesh import JAW_MAX, JAW_PIVOT, get_head_mesh
 
@@ -124,8 +125,13 @@ class HoloAvatar:
     # see-through glass wireframe. Flip here, or per instance.
     shaded = True
 
-    def __init__(self) -> None:
-        mesh = get_head_mesh()
+    def __init__(self, variant: str = "classic") -> None:
+        # "holo": the stylised hologram — no skin, a glowing point cloud and
+        # wireframe, a sweep of light and a projector beam underneath.
+        self.holo = variant == "holo"
+        if self.holo:
+            self.shaded = False
+        mesh = get_head_mesh(variant)
         self._v0 = mesh["verts"]
         self._n0 = mesh["normals"]
         self._jaw = mesh["jaw"]
@@ -497,7 +503,8 @@ class HoloAvatar:
         grad.setColorAt(1.00, _c(primary, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(grad))
-        p.drawEllipse(QRectF(cx - ar, cy - ar, ar * 2, ar * 2))
+        if not self.holo:            # the hologram hangs in the HUD's halo instead
+            p.drawEllipse(QRectF(cx - ar, cy - ar, ar * 2, ar * 2))
 
         # ── project ─────────────────────────────────────────────────────────
         w = _CAM_D - verts[:, 2]
@@ -506,10 +513,74 @@ class HoloAvatar:
         xs = cx + verts[:, 0] * k
         ys = cy - verts[:, 1] * k
 
+        if self.holo:
+            # projector glitch: now and then the whole image slips sideways
+            glitch = 0.0
+            if random.random() < 0.025 + 0.04 * amp:
+                glitch = random.uniform(-1.0, 1.0) * r * 0.025
+            xs = xs + glitch
+            self._paint_beam(p, xs, ys, cx, r, primary)
+            self._paint_wire(p, xs, ys, norms, verts, primary, bg, amp)
+            self._paint_points(p, xs, ys, norms, verts, primary, amp)
+            self._paint_features(p, xs, ys, norms, r, primary, accent, bg, amp)
+            return
         if self.shaded:
             self._paint_surface(p, xs, ys, norms, verts, primary, bg, amp)
         self._paint_wire(p, xs, ys, norms, verts, primary, bg, amp)
         self._paint_features(p, xs, ys, norms, r, primary, accent, bg, amp)
+
+    # ── hologram ────────────────────────────────────────────────────────────
+
+    def _paint_beam(self, p: QPainter, xs, ys, cx: float, r: float,
+                    primary: QColor) -> None:
+        """A faint projector cone rising from an emitter disc under the neck."""
+        base_y = float(ys.max()) + r * 0.06
+        top_y = float(ys.min())
+        half = r * 0.95
+        grad = QLinearGradient(0, base_y, 0, top_y)
+        grad.setColorAt(0.0, _c(primary, 46))
+        grad.setColorAt(1.0, _c(primary, 0))
+        path = QPainterPath()
+        path.moveTo(cx - r * 0.16, base_y)
+        path.lineTo(cx - half, top_y)
+        path.lineTo(cx + half, top_y)
+        path.lineTo(cx + r * 0.16, base_y)
+        path.closeSubpath()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(grad))
+        p.drawPath(path)
+        # emitter: concentric ellipses
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for i, a in enumerate((200, 120, 60)):
+            rx = r * (0.20 + 0.14 * i)
+            p.setPen(QPen(_c(primary, a), 1.3 if i == 0 else 1.0))
+            p.drawEllipse(QPointF(cx, base_y), rx, rx * 0.22)
+
+    def _paint_points(self, p: QPainter, xs, ys, norms, verts,
+                      primary: QColor, amp: float) -> None:
+        """Every vertex as a dot: bright on the silhouette and in the sweep."""
+        nz = norms[:, 2]
+        fres = np.clip(1.0 - np.abs(nz), 0.0, 1.0) ** 1.2
+        va = np.where(nz < 0.0, 0.0, 0.30 + 0.70 * fres)
+        va = va + 0.70 * np.exp(-((verts[:, 1] - self._scan) / 0.09) ** 2) * (nz >= 0.0)
+        va *= self._fade * (0.75 + 0.40 * amp)
+        keep = np.flatnonzero(va > 0.12)
+        if keep.size == 0:
+            return
+        bucket = np.clip((va[keep] * 3).astype(np.int32), 0, 2)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        for b in range(3):
+            sel = keep[bucket == b]
+            if sel.size == 0:
+                continue
+            # plain little squares: at this size the eye sees a dot, and the
+            # raster engine fills them several times faster than round caps
+            d = 1.3 + 0.45 * b
+            p.setBrush(QBrush(_c(primary, 110 + 70 * b)))
+            p.drawRects([QRectF(x - d / 2, y - d / 2, d, d)
+                         for x, y in zip(xs[sel].tolist(), ys[sel].tolist())])
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
     def _paint_surface(self, p: QPainter, xs, ys, norms, verts,
                        primary: QColor, bg: QColor, amp: float) -> None:
@@ -587,8 +658,13 @@ class HoloAvatar:
             va = np.where(front, 0.10 + 0.42 * fres, 0.0)
             va += 0.30 * np.exp(-((verts[:, 1] - self._scan) / 0.13) ** 2) * front
         else:
-            va = np.where(nz < 0.0, 0.13 + 0.26 * fres, 0.28 + 0.72 * fres)
-            va += 0.42 * np.exp(-((verts[:, 1] - self._scan) / 0.13) ** 2)
+            # the hologram leaves the far side of the head out altogether: the
+            # skull closes at one point behind the brow, and its edges read as
+            # a star drawn on the forehead
+            back = 0.0 if self.holo else (0.13 + 0.26 * fres)
+            va = np.where(nz < 0.0, back, 0.28 + 0.72 * fres)
+            va += (0.42 * np.exp(-((verts[:, 1] - self._scan) / 0.13) ** 2)
+                   * (nz >= 0.0 if self.holo else 1.0))
         va *= self._fade * (0.80 + 0.45 * amp)
 
         ea = 0.5 * (va[self._e0] + va[self._e1])
@@ -621,6 +697,11 @@ class HoloAvatar:
                 # *skin* tone rather than the background — same fast opaque
                 # path, and the lines still read as highlights over the face.
                 p.setPen(QPen(_blend(skin, primary, a * 0.75), 1.0))
+            elif self.holo:
+                # translucent, not pre-mixed: the hologram hangs in its own
+                # glow, which is lighter than `bg`, and a line mixed against
+                # bg would be darker than what is behind it
+                p.setPen(QPen(_c(primary, a), 0.7))
             else:
                 p.setPen(QPen(_blend(bg, primary, a), 1.0))
             p.drawLines(seg)

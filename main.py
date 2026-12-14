@@ -60,7 +60,7 @@ from google import genai
 from google.genai import types
 from ui import JarvisUI
 from memory.memory_manager import (
-    load_memory, update_memory, format_memory_for_prompt,
+    is_running_state, load_memory, update_memory, format_memory_for_prompt,
     save_session_summary, pop_last_session,
     search_memory, set_trim_notifier,
 )
@@ -75,6 +75,7 @@ from core import outcome
 from core.action_loader import strip_meta
 from actions.screen_processor  import _capture_camera, _capture_screen
 from actions.system_monitor    import SystemMonitor, get_system_status
+from core                      import training
 from actions.proactive         import ProactiveEngine
 from actions.background_monitor import (
     add_monitor, remove_monitor, list_monitors, check_all as monitor_check_all,
@@ -473,7 +474,8 @@ TOOL_DECLARATIONS = [
             "Save an important personal fact about the user to long-term memory. "
             "Call this silently whenever the user reveals something worth remembering: "
             "name, age, city, job, preferences, hobbies, relationships, projects, or future plans. "
-            "Do NOT call for: weather, reminders, searches, or one-time commands. "
+            "Do NOT call for: weather, reminders, searches, or one-time commands, and NEVER for where something "
+            "stands right now (current candidate, step, score, 'session active') - that is not a lasting fact. "
             "Do NOT announce that you are saving — just call it silently. "
             "Values must be in English regardless of the conversation language."
         ),
@@ -550,6 +552,29 @@ TOOL_DECLARATIONS = [
         },
     },
 ]
+
+_TRAINING_TOOLS = {"formation", "knowledge_base", "document_viewer", "video_player", "computer_settings",
+                   "shutdown_jarvis"}
+
+_TRAINING_PROMPT = """[TRAINING SESSION IN PROGRESS]
+This section outranks every other instruction above while it is here.
+You are running a training session for the user, with candidates in the room.
+You do NOT hold the plan, the step or the scores in your head: the `formation`
+tool does. Messages starting with [FORMATION] come from it: do the one step
+they describe, in French unless the candidate speaks another language, then
+call the action they name. The latest [FORMATION] message replaces all earlier
+ones. Never invent a step, a question, a mark, a name or a rule.
+- Unsure where you are, or asked "on en était où ?": formation(action='status').
+- One question at a time, in the words given. No hint, no verdict, no answer.
+- Let people finish; a pause is not the end of an answer.
+- You cannot tell who is speaking, so never act on an order to skip, stop, pause
+  or mark without the confirmation the step describes. You never ask what to do,
+  never offer a choice, and never mention users, instructions or tools aloud.
+- After an answer the only word allowed is "Merci". Any praise is a verdict.
+- Off-topic: the one sentence the step gives, then back to it. Never claim to
+  have said something before. Save nothing to memory.
+- A pause is formation(action='pause'); everything is kept."""
+
 
 class _ReconnectSignal(Exception):
     """Raised inside the session TaskGroup to force a clean, voluntary reconnect
@@ -675,6 +700,7 @@ class JarvisLive:
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
         self._last_user_speech = time.monotonic()  # updated on every user utterance
+        self._held_says: list[str] = []            # announcements held during a training session
         self._session_log: list[str] = []          # conversation turns for end-of-session summary
 
         self._enhanced_live = True  # proactive audio; auto-disabled if the server rejects it
@@ -706,6 +732,7 @@ class JarvisLive:
         self.ui.get_plugins = self._plugin_registry.list_for_ui
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
+        self.ui.training_refresh = self.training_refresh   # actions/formation.py
 
         # Tool access for plugins that ORCHESTRATE other tools rather than doing
         # a job themselves — screen_agent is the first, and the reason this
@@ -820,7 +847,7 @@ class JarvisLive:
         """Auto-sleep after the configured silence window (wake-word mode only)."""
         while True:
             await asyncio.sleep(5)
-            if not self._wake_enabled or not self._awake:
+            if not self._wake_enabled or not self._awake or training.active():
                 continue
             # Asleep with no detector running is asleep for good.
             if not (self._wake_detector and self._wake_detector.ready):
@@ -1009,7 +1036,7 @@ class JarvisLive:
 
     async def _routine_checkin(self, options: dict) -> None:
         """The proactive check-in, when the routine says the moment has come."""
-        if not self.session:
+        if not self.session or training.active():
             return
         self._proactive.mark_triggered()
         try:
@@ -1032,6 +1059,8 @@ class JarvisLive:
 
     async def _routine_news_watch(self) -> None:
         """New headlines on the watched topics, said aloud — one routine run."""
+        if training.active():
+            return
         try:
             alerts = await asyncio.to_thread(monitor_check_all)
             if not alerts:
@@ -1065,6 +1094,10 @@ class JarvisLive:
         exactly like a proactive check-in; Gemini phrases it naturally in the
         user's language. Silently a no-op when no session is connected.
         """
+        if training.active() and not str(instruction).startswith("[FORMATION]"):
+            # A finished background task is worth hearing — after the candidate.
+            self._held_says = (self._held_says + [instruction])[-10:]
+            return
         loop = getattr(self, "_loop", None)
         if not loop or not self.session:
             return
@@ -1082,6 +1115,44 @@ class JarvisLive:
             asyncio.run_coroutine_threadsafe(_say(), loop)
         except Exception as e:
             print(f"[PluginSay] {e}")
+
+    # ── training sessions (core/training) ─────────────────────────────────────
+
+    def training_refresh(self) -> None:
+        """Thread-safe: rebuild the conversation from nothing, once the sentence
+        being said has been heard. Each candidate gets a context that holds the
+        session's current step and nothing of the one before."""
+        loop = getattr(self, "_loop", None)
+        if loop:
+            asyncio.run_coroutine_threadsafe(self._training_refresh(), loop)
+
+    async def _training_refresh(self) -> None:
+        await asyncio.sleep(1.5)                 # let the spoken sentence begin
+        end = time.monotonic() + 10
+        quiet = 0.0
+        while time.monotonic() < end and quiet < 0.8:
+            with self._speaking_lock:
+                speaking = self._is_speaking
+            quiet = 0.0 if speaking else quiet + 0.2
+            await asyncio.sleep(0.2)
+        self.request_reconnect(keep_context=False, reason="training session")
+
+    async def _training_kick(self) -> None:
+        """After any connect — wanted or not — say where the session stands."""
+        await asyncio.sleep(0.6)
+        s = training.current()
+        if self.session is None:
+            return
+        try:
+            if s is not None and training.active():
+                await self.session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": s.directive()}]}, turn_complete=True)
+            elif self._held_says:
+                held, self._held_says = self._held_says, []
+                await self.session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": "\n\n".join(held)}]}, turn_complete=True)
+        except Exception as e:
+            print(f"[Formation] {e}")
 
     # ── stall watchdog ───────────────────────────────────────────────────────
 
@@ -1450,6 +1521,12 @@ class JarvisLive:
                 print(f"[JARVIS] {len(_blocked)} tool(s) withheld — "
                       f"this engine cannot serve them")
 
+        if training.active():
+            # Focus: fewer tools, fewer ways to wander off the step.
+            _all_decls = [d for d in _all_decls
+                          if (d.get("name") if isinstance(d, dict) else getattr(d, "name", ""))
+                          in _TRAINING_TOOLS]
+
         _names = {(d.get("name") if isinstance(d, dict) else getattr(d, "name", ""))
                   for d in _all_decls}
         sys_prompt = _render_prompt(sys_prompt, {
@@ -1463,9 +1540,19 @@ class JarvisLive:
         })
 
         parts = [time_ctx, identity_ctx]
-        if mem_str:
+        if mem_str and not training.active():
             parts.append(mem_str)
         parts.append(sys_prompt)
+        # Mode Claude : Gemini garde la voix, Claude Opus 5.5 pense (plugins/mode_claude.py).
+        try:
+            from plugins._claude_brain import prompt_addendum
+            _claude_note = prompt_addendum()
+            if _claude_note:
+                parts.append(_claude_note)
+        except Exception as e:
+            print(f"[JARVIS] mode Claude: consignes non ajoutées ({e})")
+        if training.active():
+            parts.append(_TRAINING_PROMPT)
 
         cfg = dict(
             response_modalities=["AUDIO"],
@@ -1510,7 +1597,9 @@ class JarvisLive:
             #  support it, and it never reliably detected tone in practice.
             #  To restore it on a 2.5 native-audio model, add back:
             #  cfg["enable_affective_dialog"] = True )
-            if get_proactive_audio_enabled():
+            # Not during a training session: it lets the model ignore a voice it
+            # takes for background, and a candidate is exactly that.
+            if get_proactive_audio_enabled() and not training.active():
                 cfg["proactivity"] = types.ProactivityConfig(proactive_audio=True)
 
         if self._tuned_live:
@@ -1533,6 +1622,10 @@ class JarvisLive:
         # before a reply actually is, and the default has to suit everybody, so
         # it is necessarily cautious.
         turn = get_turn_tuning()
+        if training.active():
+            # A candidate thinks between two halves of an answer.
+            turn = {"enabled": True, "silence_ms": 1500, "prefix_ms": 300,
+                    "end_sensitivity": "low", "start_sensitivity": "default"}
         if turn.get("enabled", True):
             detect = types.AutomaticActivityDetection(
                 silence_duration_ms=turn["silence_ms"],
@@ -1584,7 +1677,12 @@ class JarvisLive:
             category = args.get("category", "notes")
             key      = args.get("key", "")
             value    = args.get("value", "")
-            if key and value:
+            if training.active() or is_running_state(key):
+                # Where an exercise stands is not a fact about the user: saved
+                # here it came back for weeks, and an old candidate was taken
+                # for the present one.
+                print(f"[Memory] not saved (temporary state): {category}/{key}")
+            elif key and value:
                 update_memory({category: {key: {"value": value}}})
                 print(f"[Memory] 💾 save_memory: {category}/{key} = {value}")
             if not self.ui.muted:
@@ -1858,6 +1956,11 @@ class JarvisLive:
             
             if not self.ui.muted and not self._phone_active:
                 data = indata.tobytes()
+                try:
+                    from plugins._module_transcript import append_audio_mic
+                    append_audio_mic(data)
+                except Exception:
+                    pass
                 loop.call_soon_threadsafe(
                     self.out_queue.put_nowait,
                     {"data": data, "mime_type": "audio/pcm"}
@@ -2018,6 +2121,7 @@ class JarvisLive:
                             txt = _clean_transcript(sc.input_transcription.text)
                             if txt:
                                 in_buf.append(txt)
+                                training.heard(txt)
                                 self._last_user_speech = time.monotonic()
 
                         if sc.turn_complete:
@@ -2037,7 +2141,18 @@ class JarvisLive:
                             if full_in:
                                 self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")
-                                self._session_log.append(f"User: {full_in}")
+                                try:
+                                    from plugins._module_transcript import append_turn
+                                    append_turn("Utilisateur", full_in)
+                                except Exception:
+                                    pass
+                                try:
+                                    from plugins import live_copilot
+                                    live_copilot.on_utterance(full_in, self.ui)
+                                except Exception:
+                                    pass
+                                if not training.active():   # candidates are not the user
+                                    self._session_log.append(f"User: {full_in}")
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "user",
@@ -2056,7 +2171,13 @@ class JarvisLive:
                             if full_out:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
-                                self._session_log.append(f"{self._asst_name}: {full_out}")
+                                try:
+                                    from plugins._module_transcript import append_turn
+                                    append_turn(self._asst_name, full_out)
+                                except Exception:
+                                    pass
+                                if not training.active():
+                                    self._session_log.append(f"{self._asst_name}: {full_out}")
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "jarvis",
@@ -2213,7 +2334,20 @@ class JarvisLive:
                     pass
 
                 try:
-                    await asyncio.to_thread(stream.write, bytes(batch))
+                    raw_batch = bytes(batch)
+                    try:
+                        from plugins._module_transcript import append_audio_jarvis
+                        append_audio_jarvis(raw_batch)
+                    except Exception:
+                        pass
+                    _copilot_muted = False
+                    try:
+                        from plugins import live_copilot
+                        _copilot_muted = live_copilot.is_active()
+                    except Exception:
+                        pass
+                    if not _copilot_muted:
+                        await asyncio.to_thread(stream.write, raw_batch)
                 except (RuntimeError, asyncio.CancelledError):
                     break   # executor shutting down — exit cleanly
         except Exception as e:
@@ -2421,7 +2555,7 @@ class JarvisLive:
         while True:
             await asyncio.sleep(10)
             alert = await asyncio.to_thread(self._sys_monitor.check)
-            if not alert or not self.session or not self._awake:
+            if not alert or not self.session or not self._awake or training.active():
                 continue
             # Don't interrupt an active conversation
             with self._speaking_lock:
@@ -2442,7 +2576,7 @@ class JarvisLive:
         """Check user-configured topics once per day; speak alerts when new headlines appear."""
         await asyncio.sleep(300)          # wait 5 min after startup before first check
         while True:
-            if self.session and self._awake:
+            if self.session and self._awake and not training.active():
                 # Don't interrupt if user spoke recently or JARVIS is mid-sentence
                 with self._speaking_lock:
                     speaking = self._is_speaking
@@ -2480,7 +2614,7 @@ class JarvisLive:
         while True:
             await asyncio.sleep(60)   # evaluate once per minute
 
-            if not self.session or not self._awake:
+            if not self.session or not self._awake or training.active():
                 continue
 
             with self._speaking_lock:
@@ -2876,6 +3010,8 @@ class JarvisLive:
                         tg.create_task(self._run_background_monitor())
                         tg.create_task(self._run_proactive_mode())
                     tg.create_task(self._run_sleep_watch())
+                    if training.active() or self._held_says:
+                        tg.create_task(self._training_kick())
                     if self._dashboard:
                         tg.create_task(self._relay_phone_audio())
 

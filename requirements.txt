@@ -125,6 +125,9 @@ pynvml                       # system_monitor + the HUD's GPU meter (NVIDIA)
 #                                #   and fetched on demand; the assistant uses
 #                                #   the one matching whatever language it just
 #                                #   heard you speak.
+#   pip install anthropic        # thinking: Claude as the conversation's model
+#                                #   or for background work (providers/
+#                                #   llm_anthropic.py). Needs an Anthropic API key.
 #
 # Left out of the install for the same reason as everything else in this
 # section: together they are several hundred megabytes, and a fresh clone that

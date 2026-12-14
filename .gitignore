@@ -5,12 +5,20 @@
 # never be.
 
 # ── Secrets. Committing any of these publishes them. ──────────────────────────
-config/api_keys.json          # your Gemini API key, plus per-plugin credentials
-config/certs/                 # the dashboard's TLS private key and certificate
-config/whatsapp_web/          # a LINKED WhatsApp session — committing it hands
-                              # somebody your WhatsApp account, not just a key
-**/token*.json                # Google OAuth tokens (Gmail / Calendar plugins)
-**/client_secret*.json        # Google OAuth client secrets
+# Comments go on their OWN line: git has no end-of-line comments, so
+# "path   # note" is read as one pattern and matches nothing at all.
+#
+# Your Gemini key, plus every provider and plugin credential (Ringover, Anthropic…)
+config/api_keys.json
+# MCP servers you add can carry API keys in their headers or env
+config/mcp_servers.json
+# The dashboard's TLS private key and certificate
+config/certs/
+# A LINKED WhatsApp session — committing it hands somebody your account
+config/whatsapp_web/
+# Google OAuth tokens and client secrets (Gmail / Calendar plugins)
+**/token*.json
+**/client_secret*.json
 *credentials*.json
 .env
 .env.*
@@ -18,6 +26,15 @@ config/whatsapp_web/          # a LINKED WhatsApp session — committing it hand
 # ── Personal data the assistant accumulates about you ─────────────────────────
 memory/long_term.json
 memory/*.db
+memory/routines.json
+memory/tasks/
+memory/claude_chrome/
+reports/
+
+# ── Your own documents ────────────────────────────────────────────────────────
+# The knowledge base folder (memory/knowledge.py) and personal letters
+base_de_données/
+Lettre_*.txt
 
 # ── Python build noise ────────────────────────────────────────────────────────
 __pycache__/
@@ -48,3 +65,10 @@ desktop.ini
 logs/
 downloads/
 screenshots/
+
+# Training sessions: candidates' names, answers and marks
+formations/
+
+# Données personnelles des candidats et carte du réseau local : jamais dans un dépôt public
+memory/candidates/
+outputs/

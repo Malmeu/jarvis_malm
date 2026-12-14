@@ -28,7 +28,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
+    QListWidget, QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QGraphicsScene, QGraphicsView, QGraphicsPixmapItem,
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
 )
@@ -52,7 +52,9 @@ from gui.theme import (
     _OS,
     _RIGHT_W,
     _read_full_config,
+    apply_appearance,
     apply_ui_accent,
+    chosen_ui_color,
     current_palette,
     retheme_all_widgets,
 )
@@ -88,7 +90,9 @@ from gui.providers_panel import (
 
 from PyQt6.QtWidgets import QGridLayout
 
-from gui.style import DISPLAY_CSS, btn_css, hud_font, px_font, scroll_css
+from gui.style import (DISPLAY_CSS, UIButton, UILabel, btn_css, hud_font, px_font,
+                       scroll_css)
+from gui.holo_float import DocumentView, HoloFloat
 from gui.widgets import (ArcLogo, CommandFrame, DataRow, HeaderBar, HoloPanel, IconButton,
                          PanelText, RingGauge, RoutineRow, Sparkline, StateChip, StatusStrip,
                          TaskRow)
@@ -110,6 +114,9 @@ class MainWindow(QMainWindow):
     _video_mute_sig  = pyqtSignal(bool)
     _video_seek_sig  = pyqtSignal(float, bool)          # seconds, relative
     _video_pause_sig = pyqtSignal(bool)
+    _doc_open_sig    = pyqtSignal(str, str, object)     # title, kind, payload
+    _doc_close_sig   = pyqtSignal()
+    _doc_page_sig    = pyqtSignal(int, bool)            # page, relative
     _clipboard_sig  = pyqtSignal(str)        # clipboard text changed (thread-safe)
     _confirm_sig    = pyqtSignal(str, str)   # (title, detail) — irreversible-action gate
     _confirm_hide_sig = pyqtSignal()
@@ -117,6 +124,17 @@ class MainWindow(QMainWindow):
     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
     _quiz_hide_sig  = pyqtSignal()
     _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
+    _copilot_sig    = pyqtSignal(str, str, str)             # (kind, heard, suggestion) — modal souffleur
+    _ringover_sig   = pyqtSignal(object)                    # Ringover live monitor data
+    _ringover_live_line_sig = pyqtSignal()                  # Nouvelle ligne de transcription en direct
+    _kg_sig         = pyqtSignal(str)                       # focus_query — graphe de connaissances
+    _kg_data_sig    = pyqtSignal(object, str)               # (graph_data, focus_query)
+    _immersion_sig      = pyqtSignal(bool)                  # enter/exit immersion mode
+    _immersion_yt_sig   = pyqtSignal(str, str, str)         # url, audio_url, title
+    _immersion_news_sig = pyqtSignal(object)                # list[dict] news items
+    _detach_head_sig    = pyqtSignal(bool)                  # detach/reattach floating head
+    _net_map_sig        = pyqtSignal(object)                # dict {'scan': ..., 'wifi': ...} -> map 3D sur HUD
+    _net_map_hide_sig   = pyqtSignal()                      # revenir à la tête JARVIS sur le HUD
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -128,9 +146,18 @@ class MainWindow(QMainWindow):
         _display = self._assistant_name.upper()
 
         # Apply the saved UI colour BEFORE panels/stylesheets are built
-        _ui_color = (_cfg.get("ui_color") or "").strip()
-        if _ui_color and _ui_color.lower() != DEFAULT_UI_COLOR:
-            apply_ui_accent(_ui_color)
+        try:
+            from memory.config_manager import get_appearance
+            self._appearance_choice = get_appearance()
+        except Exception:
+            self._appearance_choice = "dark"
+        apply_appearance(self._appearance_choice, _cfg.get("ui_color"))
+        if self._appearance_choice == "minority":
+            self.setWindowOpacity(0.84)
+        try:
+            QApplication.styleHints().colorSchemeChanged.connect(self._on_system_appearance)
+        except Exception:
+            pass                     # before Qt 6.5: "auto" is read at start only
 
         self.setWindowTitle(f"{_display} — {APP_VERSION}")
         self.setMinimumSize(_MIN_W, _MIN_H)
@@ -167,11 +194,13 @@ class MainWindow(QMainWindow):
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-        root.addWidget(self._build_header())
+        self._header_bar = self._build_header()
+        root.addWidget(self._header_bar)
 
         body = QHBoxLayout()
-        body.setContentsMargins(10, 10, 10, 10)
-        body.setSpacing(10)
+        body.setContentsMargins(12, 12, 12, 6)
+        body.setSpacing(12)
+        self._body_layout = body
 
         self._left_panel = self._build_left_panel()
         body.addWidget(self._left_panel, stretch=0)
@@ -184,18 +213,18 @@ class MainWindow(QMainWindow):
 
         # Live camera container — replaces HUD when camera stream is active
         _cam_cont = QWidget()
-        _cam_cont.setStyleSheet("background: #000308;")
+        _cam_cont.setStyleSheet(f"background: {C.BG};")
         _cam_v = QVBoxLayout(_cam_cont)
         _cam_v.setContentsMargins(0, 0, 0, 0)
         _cam_v.setSpacing(0)
         _cam_hdr = QHBoxLayout()
         _cam_hdr.setContentsMargins(8, 5, 8, 5)
-        _cam_title = QLabel("◈  CAMERA FEED")
+        _cam_title = UILabel("◈  CAMERA FEED")
         _cam_title.setFont(hud_font(8, QFont.Weight.Bold))
         _cam_title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         _cam_hdr.addWidget(_cam_title)
         _cam_hdr.addStretch()
-        _cam_x = QPushButton("✕  CLOSE")
+        _cam_x = UIButton("✕  CLOSE")
         _cam_x.setFont(hud_font(8, QFont.Weight.Bold))
         _cam_x.setCursor(Qt.CursorShape.PointingHandCursor)
         _cam_x.setStyleSheet(f"""
@@ -231,26 +260,26 @@ class MainWindow(QMainWindow):
         self._video_cont = QWidget()
         self._video_cont.setStyleSheet(f"background: {C.BG};")
         _vid_v = QVBoxLayout(self._video_cont)
-        _vid_v.setContentsMargins(8, 6, 8, 8)
-        _vid_v.setSpacing(4)
+        _vid_v.setContentsMargins(0, 0, 0, 0)
+        _vid_v.setSpacing(8)
 
         _vid_hdr = QHBoxLayout()
-        self._video_title = QLabel("▶  VIDEO")
-        self._video_title.setFont(hud_font(9, QFont.Weight.Bold))
-        self._video_title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        self._video_title = QLabel("Video")
+        self._video_title.setFont(px_font(14, QFont.Weight.DemiBold))
+        self._video_title.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         _vid_hdr.addWidget(self._video_title)
         _vid_hdr.addStretch()
 
         def _vid_btn(text: str) -> QPushButton:
-            b = QPushButton(text)
-            b.setFont(hud_font(8, QFont.Weight.Bold))
+            b = UIButton(text)
+            b.setFont(px_font(12))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet(f"""
                 QPushButton {{
-                    color: {C.TEXT_DIM}; background: transparent;
-                    border: none; padding: 2px 6px;
+                    color: {C.TEXT}; background: {C.PANEL2};
+                    border: none; border-radius: 7px; padding: 4px 10px;
                 }}
-                QPushButton:hover {{ color: {C.PRI}; }}
+                QPushButton:hover {{ background: {C.BORDER}; color: {C.WHITE}; }}
             """)
             return b
 
@@ -316,6 +345,7 @@ class MainWindow(QMainWindow):
             self._video_player.positionChanged.connect(self._on_video_position)
             self._video_player.durationChanged.connect(self._on_video_duration)
             self._video_player.playbackStateChanged.connect(self._on_video_playback)
+            self._video_player.mediaStatusChanged.connect(self._on_video_status)
 
             # A SECOND player, for sound that arrives separately.
             #
@@ -346,11 +376,15 @@ class MainWindow(QMainWindow):
             self._video_sound_out = None
             self._video_sync = None
 
-        # Stack: 0 = animated HUD, 1 = live camera, 2 = video
+        # Stack: 0 = animated HUD, 1 = live camera. Videos and pictures no
+        # longer take the centre: they float over the HUD in a holographic
+        # window (gui/holo_float.py), built below once the central widget exists.
         self._hud_cam_stack = QStackedWidget()
         self._hud_cam_stack.addWidget(self.hud)
         self._hud_cam_stack.addWidget(_cam_cont)
-        self._hud_cam_stack.addWidget(self._video_cont)
+        from gui.network_map_hud import NetworkMapHudWidget
+        self._net_map_hud = NetworkMapHudWidget()
+        self._hud_cam_stack.addWidget(self._net_map_hud)
 
         self._center_split = QSplitter(Qt.Orientation.Vertical)
         self._center_split.setHandleWidth(10)
@@ -369,8 +403,14 @@ class MainWindow(QMainWindow):
         self._right_panel = self._build_right_panel()
         body.addWidget(self._right_panel, stretch=0)
 
+        from gui.immersion import ImmersionPanel
+        self._immersion_panel = ImmersionPanel()
+        self._immersion_panel.hide()
+        body.addWidget(self._immersion_panel, stretch=5)
+
         root.addLayout(body, stretch=1)
-        root.addWidget(self._build_footer())
+        self._footer_bar = self._build_footer()
+        root.addWidget(self._footer_bar)
 
         # Quick-access drawer (floating overlay, built after central widget layout is done)
         self._quick_drawer = self._build_quick_drawer()
@@ -410,11 +450,34 @@ class MainWindow(QMainWindow):
         self._video_mute_sig.connect(self._on_video_mute)
         self._video_seek_sig.connect(self._on_video_seek)
         self._video_pause_sig.connect(self._on_video_pause)
+        self._doc_open_sig.connect(self._on_doc_open)
+        self._doc_close_sig.connect(self._on_doc_close)
+        self._doc_page_sig.connect(self._on_doc_page)
         self._clipboard_sig.connect(self._show_clipboard_panel)
         self._wake_dl_sig.connect(self._on_wake_install_done)
         self._quiz_sig.connect(self._show_quiz)
         self._quiz_hide_sig.connect(self._hide_quiz)
         self._review_sig.connect(self._show_review)
+        self._copilot_sig.connect(self._show_copilot_modal)
+        self._ringover_sig.connect(self._on_ringover_data)
+        self._ringover_live_line_sig.connect(self._on_ringover_live_line)
+        self._kg_sig.connect(self._open_knowledge_graph)
+        self._kg_data_sig.connect(self._on_knowledge_graph_data)
+        self._immersion_sig.connect(self._set_immersion)
+        self._immersion_yt_sig.connect(self._immersion_panel.play_youtube_stream)
+        self._immersion_news_sig.connect(self._immersion_panel.set_news)
+        self._immersion_panel.exit_requested.connect(lambda: self._set_immersion(False))
+        self._immersion_panel.play_query_requested.connect(self._immersion_play_query)
+        self._immersion_panel.refresh_news_requested.connect(self._immersion_refresh_news)
+        self._immersion_panel.news_clicked.connect(self._immersion_on_news_click)
+        self._detach_head_sig.connect(self._set_detached_head)
+        self._net_map_sig.connect(self._show_network_map)
+        self._net_map_hide_sig.connect(self._hide_network_map)
+        self._net_map_hud.close_requested.connect(self._hide_network_map)
+        self._net_map_hud.rescan_requested.connect(self._open_network_map_from_ui)
+        from gui.floating_head import FloatingHeadWindow
+        self._floating_head = FloatingHeadWindow(self.hud)
+        self._floating_head.reattach_requested.connect(lambda: self._set_detached_head(False))
         self._cam_stop = threading.Event()
 
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
@@ -423,6 +486,40 @@ class MainWindow(QMainWindow):
         # Clipboard panel (child of central widget, bottom-center)
         self._clipboard_panel = ClipboardPanel(self.centralWidget())
         self._clipboard_panel.action_requested.connect(self._on_clipboard_action)
+
+        # Floating windows: the video surface and the document reader.
+        self._video_cont.setStyleSheet("background: transparent;")
+        self._video_float = HoloFloat(self.centralWidget(), self._video_cont, (360, 240))
+        self._video_float.resized.connect(self._fit_video)
+        self._doc_view = DocumentView()
+        self._doc_view.close_requested.connect(self._on_doc_close)
+        self._doc_float = HoloFloat(self.centralWidget(), self._doc_view, (340, 260))
+        self._doc_float.resized.connect(self._doc_view.relayout)
+        self._copilot_float, self._copilot_card = self._build_copilot_modal()
+        self._ringover_float, self._ringover_ui = self._build_ringover_modal()
+        self._ringover_timer = QTimer(self)
+        self._ringover_timer.setInterval(6000)
+        self._ringover_timer.timeout.connect(lambda: self._refresh_ringover_modal(include_transcriptions=False))
+        self._ringover_fetching = False
+        try:
+            from plugins import _audio_relay
+            _audio_relay.set_suggestion_callback(
+                lambda k, h, s: self._copilot_sig.emit(str(k), str(h), str(s))
+            )
+            _audio_relay.set_transcript_callback(
+                lambda _ag, _line: self._ringover_live_line_sig.emit()
+            )
+        except Exception:
+            pass
+        self._kg_float, self._kg_view = self._build_knowledge_graph_modal()
+        from gui.holo_board import HoloCommandBoard
+        self._holo_board = HoloCommandBoard()
+        self._holo_float = HoloFloat(self.centralWidget(), self._holo_board, (680, 480))
+        self._holo_float.hide()
+        self._holo_board.close_requested.connect(self._holo_float.hide)
+        self._holo_board.action_triggered.connect(self._on_holo_board_action)
+        self._doc_info: dict = {}        # read from tool threads — plain data only
+        self._video_ended_cb = None      # set by actions/video_player for folder playlists
         QApplication.clipboard().dataChanged.connect(self._on_clipboard_changed)
 
         self._overlay: SetupOverlay | None = None
@@ -527,7 +624,7 @@ class MainWindow(QMainWindow):
         self._cam_stop.set()
 
         # A video's title is in its own language; left as written (see _show_content).
-        self._video_title.setText(f"▶  {(title[:44] if title else 'VIDEO')}")
+        self._video_title.setText((title[:60] if title else "Video"))
         self._video_split = bool(audio_source)
         self._video_kind = "video"
         self._video_pos_ms = self._video_dur_ms = 0
@@ -541,12 +638,17 @@ class MainWindow(QMainWindow):
         self._video_mute_btn.setVisible(True)
         self._set_video_muted(bool(muted))
 
-        url = (QUrl.fromLocalFile(source) if Path(source).exists()
-               else QUrl(source))
+        is_local = False
+        if not (source.startswith("http://") or source.startswith("https://")):
+            try:
+                is_local = Path(source).exists()
+            except (OSError, ValueError):
+                is_local = False
+        url = QUrl.fromLocalFile(source) if is_local else QUrl(source)
         self._video_player.setSource(url)
         if self._video_split:
             self._video_sound.setSource(QUrl(audio_source))
-        self._hud_cam_stack.setCurrentIndex(2)
+        self._video_float.present()
         self._video_on = True
         # Re-run now that the video counts as playing: _set_video_muted ran
         # before this line and saw no video, so its mic check was a no-op.
@@ -592,8 +694,8 @@ class MainWindow(QMainWindow):
             self._video_item.setVisible(False)
         self._image_item.setPixmap(pixmap)
         self._image_item.setVisible(True)
-        self._video_title.setText(f"◧  {(title[:44] if title else 'PICTURE')}")
-        self._hud_cam_stack.setCurrentIndex(2)
+        self._video_title.setText((title[:60] if title else "Picture"))
+        self._video_float.present()
         self._video_on = True
         self._sync_mic_for_video()
         self._fit_video()
@@ -642,8 +744,43 @@ class MainWindow(QMainWindow):
         if self._video_item is not None:
             self._video_item.setVisible(True)
         self._video_mute_btn.setVisible(True)
-        self._hud_cam_stack.setCurrentIndex(0)
+        self._video_float.hide()
         self._sync_mic_for_video()      # gives the microphone back
+
+    def _on_video_status(self, status) -> None:
+        """End of a video: hand over to the folder playlist, if one is running."""
+        try:
+            ended = status == QMediaPlayer.MediaStatus.EndOfMedia
+        except Exception:
+            ended = False
+        if ended and callable(self._video_ended_cb):
+            try:
+                self._video_ended_cb()
+            except Exception as e:
+                self._log.append_log(f"SYS: playlist stopped — {e}")
+
+    # ── document reader (floating) ──────────────────────────────────────────
+    def _on_doc_open(self, title: str, kind: str, payload) -> None:
+        self._doc_view.load(title, kind, payload)
+        rect = None
+        if self._video_float.isVisible():
+            # side by side rather than on top of the video
+            cw = self.centralWidget()
+            w = int(min(620, cw.width() * 0.40))
+            rect = QRect(cw.width() - w - 24, 70, w, int(cw.height() * 0.78))
+        self._doc_float.present(rect)
+        QTimer.singleShot(0, self._doc_view.relayout)
+        self._doc_info = {"open": True, "title": title, "kind": kind,
+                          "pages": self._doc_view.page_count()}
+
+    def _on_doc_close(self) -> None:
+        self._doc_float.hide()
+        self._doc_view.load("", "text", "")
+        self._doc_info = {}
+
+    def _on_doc_page(self, page: int, relative: bool) -> None:
+        if self._doc_float.isVisible():
+            self._doc_view.go(page, relative)
 
     def _set_video_muted(self, muted: bool) -> None:
         """Silence whichever output is carrying the sound for this video."""
@@ -1215,7 +1352,7 @@ class MainWindow(QMainWindow):
 
     def _build_header(self) -> QWidget:
         w = HeaderBar()
-        w.setFixedHeight(58)
+        w.setFixedHeight(54)
         self._header = w
         lay = QHBoxLayout(w)
         lay.setContentsMargins(14, 6, 14, 8)
@@ -1226,13 +1363,13 @@ class MainWindow(QMainWindow):
         name_col.setSpacing(0)
         display = self._assistant_name.upper()
         self._title_lbl = QLabel(display)
-        self._title_lbl.setFont(px_font(19, QFont.Weight.Light, spacing=3.5))
+        self._title_lbl.setFont(px_font(16, QFont.Weight.DemiBold))
         self._title_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         self._title_lbl.setToolTip(self._subtitle(display))
         name_col.addWidget(self._title_lbl)
-        self._sub_lbl = QLabel(f"{APP_VERSION}  ·  PERSONAL AI SYSTEM")
-        self._sub_lbl.setFont(px_font(9, QFont.Weight.DemiBold, spacing=2.2))
-        self._sub_lbl.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
+        self._sub_lbl = UILabel(f"{APP_VERSION}  ·  PERSONAL AI SYSTEM")
+        self._sub_lbl.setFont(px_font(11))
+        self._sub_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         name_col.addWidget(self._sub_lbl)
         lay.addLayout(name_col)
         lay.addSpacing(8)
@@ -1251,22 +1388,33 @@ class MainWindow(QMainWindow):
         self._ctrl_btn.setToolTip("Controls — the everyday switches")
         self._ctrl_btn.clicked.connect(self._toggle_controls)
         lay.addWidget(self._ctrl_btn)
+        lay.addSpacing(8)
+
+        self._mode_badge_lbl = QLabel("● MODE GEMINI LIVE")
+        self._mode_badge_lbl.setFont(px_font(11, QFont.Weight.Bold))
+        self._mode_badge_lbl.setStyleSheet(
+            "QLabel { color: #ff4d57; background: rgba(255, 45, 55, 0.14); "
+            "border: 1px solid #ff3b47; border-radius: 8px; padding: 4px 10px; }"
+        )
+        self._mode_badge_lbl.setToolTip("Mode actif en temps réel (moteur IA, simulation d'appel, module, etc.)")
+        lay.addWidget(self._mode_badge_lbl)
+        self._refresh_mode_badge()
         lay.addStretch()
 
-        self._state_chip = StateChip()
-        lay.addWidget(self._state_chip)
-        lay.addStretch()
+        self._state_chip = StateChip(w)
+        self._state_chip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        w.centred = self._state_chip
 
         clock_col = QVBoxLayout()
         clock_col.setSpacing(0)
         self._clock_lbl = QLabel("00:00:00")
-        self._clock_lbl.setFont(px_font(22, QFont.Weight.Light, mono=True, spacing=1))
+        self._clock_lbl.setFont(px_font(16, QFont.Weight.DemiBold, mono=True))
         self._clock_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         self._clock_lbl.setAlignment(Qt.AlignmentFlag.AlignRight)
         clock_col.addWidget(self._clock_lbl)
         self._date_lbl = QLabel("")
-        self._date_lbl.setFont(px_font(9, QFont.Weight.DemiBold, spacing=1.6))
-        self._date_lbl.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
+        self._date_lbl.setFont(px_font(11))
+        self._date_lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
         self._date_lbl.setAlignment(Qt.AlignmentFlag.AlignRight)
         clock_col.addWidget(self._date_lbl)
         lay.addLayout(clock_col)
@@ -1278,8 +1426,80 @@ class MainWindow(QMainWindow):
         return w
 
     def _tick_clock(self):
-        self._clock_lbl.setText(time.strftime("%H:%M:%S"))
+        self._clock_lbl.setText(time.strftime("%H:%M"))
         self._date_lbl.setText(time.strftime("%a %d %b %Y"))
+        self._refresh_mode_badge()
+
+    def _refresh_mode_badge(self) -> None:
+        """Met à jour la mention rouge en haut indiquant le mode actif de JARVIS."""
+        if not hasattr(self, "_mode_badge_lbl"):
+            return
+        parts: list[str] = []
+        try:
+            from memory.config_manager import (
+                get_provider_mode,
+                get_pipeline,
+                get_sidecar_provider,
+                get_sidecar_first,
+            )
+            mode = str(get_provider_mode() or "gemini").lower()
+            sidecar = str(get_sidecar_provider() or "").lower()
+            sc_first = bool(get_sidecar_first())
+            pipe = get_pipeline() or {}
+            llm = str(pipe.get("llm") or "").lower()
+
+            if mode == "gemini":
+                if sidecar == "anthropic" and sc_first:
+                    parts.append("MODE CLAUDE + GEMINI VOIX")
+                elif "groq" in sidecar and sc_first:
+                    parts.append("MODE GROQ + GEMINI VOIX")
+                else:
+                    parts.append("MODE GEMINI LIVE")
+            else:
+                if llm == "anthropic":
+                    parts.append("MODE CLAUDE")
+                elif "groq" in llm:
+                    parts.append("MODE GROQ")
+                else:
+                    parts.append("MODE LOCAL")
+        except Exception:
+            parts.append("MODE JARVIS")
+
+        try:
+            from plugins import _candidate_progress
+            cand_badge = _candidate_progress.get_active_candidate_badge()
+            if cand_badge:
+                parts.append(cand_badge)
+        except Exception:
+            pass
+
+        try:
+            from plugins import _call_simulator
+            sim = _call_simulator.get_simulation_active()
+            if sim:
+                parts.append(sim)
+        except Exception:
+            pass
+
+        try:
+            from plugins import _module_transcript
+            mod = str(getattr(_module_transcript, "_active_module", "") or "").strip()
+            if mod:
+                parts.append(f"MODULE {mod.replace('_', ' ').upper()}")
+        except Exception:
+            pass
+
+        if hasattr(self, "_immersion_panel") and self._immersion_panel.isVisible():
+            parts.append("IMMERSION")
+        if hasattr(self, "_hud_cam_stack") and hasattr(self, "_net_map_hud"):
+            if self._hud_cam_stack.currentWidget() is self._net_map_hud:
+                parts.append("MAP RÉSEAU 3D")
+        if getattr(self, "_copilot_active", False):
+            parts.append("SOUFFLEUR")
+        if getattr(self, "_vision_active", False):
+            parts.append("VISION")
+
+        self._mode_badge_lbl.setText("● " + "  •  ".join(parts))
 
     @staticmethod
     def _subtitle(display: str) -> str:
@@ -1318,11 +1538,10 @@ class MainWindow(QMainWindow):
     def _refresh_status_strip(self) -> None:
         if not hasattr(self, "_status_strip"):
             return
-        mic = ("MIC · MUTED", "MUTED_C") if self._muted else ("MIC · LIVE", "GREEN")
+        mic = ("Microphone off", "MUTED_C") if self._muted else ("Microphone on", "GREEN")
         self._status_strip.set_items([
-            (f"ENGINE · {getattr(self, '_engine_label', 'GEMINI LIVE')}", "GREEN"),
+            (f"{getattr(self, '_engine_label', 'GEMINI LIVE')}", "GREEN"),
             mic,
-            (f"PROTOCOL · {APP_PROTOCOL}", "PRI"),
         ])
 
     def _build_left_panel(self) -> QWidget:
@@ -1331,9 +1550,9 @@ class MainWindow(QMainWindow):
         w.setFixedWidth(200)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(12)
 
-        sysp = HoloPanel("SYSTEMS", "LIVE")
+        sysp = HoloPanel("SYSTEM", "")
         grid_w = QWidget()
         grid_w.setStyleSheet("background: transparent;")
         grid = QGridLayout(grid_w)
@@ -1354,6 +1573,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self._net_panel)
 
         stp = HoloPanel("STATUS", "")
+        stp.body.setSpacing(3)
         os_name = {"Windows": "WINDOWS", "Darwin": "MACOS", "Linux": "LINUX"}.get(_OS, _OS.upper())
         self._row_uptime = DataRow("UPTIME", "--:--", "GREEN")
         self._row_proc = DataRow("PROCESSES", "--")
@@ -1438,12 +1658,12 @@ class MainWindow(QMainWindow):
         self._tasks_stack.addWidget(r_scroll)
         self._tasks_panel.body.addWidget(self._tasks_stack)
 
-        self._panel_switch = QPushButton("ROUTINES")
-        self._panel_switch.setFixedSize(76, 20)
-        self._panel_switch.setFont(px_font(9, QFont.Weight.DemiBold))
+        self._panel_switch = UIButton("ROUTINES")
+        self._panel_switch.setFixedSize(78, 22)
+        self._panel_switch.setFont(px_font(11))
         self._panel_switch.setCursor(Qt.CursorShape.PointingHandCursor)
         self._panel_switch.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._panel_switch.setStyleSheet(btn_css("dim", align="center"))
+        self._panel_switch.setStyleSheet(btn_css("dim", align="center").replace("0 12px", "0 4px"))
         self._panel_switch.clicked.connect(self._flip_tasks_panel)
         self._tasks_panel.add_header_widget(self._panel_switch)
         lay.addWidget(self._tasks_panel, stretch=1)
@@ -1586,14 +1806,14 @@ class MainWindow(QMainWindow):
         w.setFixedWidth(300)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(12)
 
-        comm = HoloPanel("COMMUNICATIONS", "LOG")
+        comm = HoloPanel("CONVERSATION", "")
         self._log = LogWidget()
         comm.body.addWidget(self._log)
         lay.addWidget(comm, stretch=1)
 
-        cmd = HoloPanel("COMMAND", "INPUT")
+        cmd = HoloPanel("COMMAND", "")
         self._drop_zone = FileDropZone()
         self._drop_zone.file_selected.connect(self._on_file_selected)
         cmd.body.addWidget(self._drop_zone)
@@ -1618,6 +1838,18 @@ class MainWindow(QMainWindow):
         self._interrupt_btn.clicked.connect(self._do_interrupt)
         row.addWidget(self._interrupt_btn, 1)
         cmd.body.addLayout(row)
+
+        self._holo_board_btn = UIButton("💠  TABLEAU HOLOGRAMME (TOUS LES MENUS)")
+        self._holo_board_btn.setFixedHeight(36)
+        self._holo_board_btn.setFont(px_font(11))
+        self._holo_board_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._holo_board_btn.setToolTip("Ouvrir le tableau de commande hologramme regroupant tous les menus et outils")
+        self._holo_board_btn.setStyleSheet(btn_css("primary", align="center"))
+        self._holo_board_btn.clicked.connect(self._open_holo_board)
+        cmd.body.addWidget(self._holo_board_btn)
+        self._vision_active = False
+        self._copilot_active = False
+
         lay.addWidget(cmd)
         return w
 
@@ -1631,9 +1863,9 @@ class MainWindow(QMainWindow):
         lay.setSpacing(5)
 
         def _btn(text, slot, style=None):
-            b = QPushButton(text)
+            b = UIButton(text)
             b.setFixedHeight(30)
-            b.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.2))
+            b.setFont(px_font(13))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet(style or self._BTN_DIM)
             b.clicked.connect(slot)
@@ -1670,38 +1902,100 @@ class MainWindow(QMainWindow):
 
         def _row(button, style=None):
             button.setFixedHeight(30)
-            button.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.2))
+            button.setFont(px_font(13))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             if style:
                 button.setStyleSheet(style)
             lay.addWidget(button)
             return button
 
-        fs_btn = _row(QPushButton("⛶  FULLSCREEN  [F11]"), self._BTN_DIM)
+        fs_btn = _row(UIButton("⛶  FULLSCREEN  [F11]"), self._BTN_DIM)
         fs_btn.clicked.connect(self._toggle_fullscreen)
 
-        self._brief_btn = _row(QPushButton())
+        self._brief_btn = _row(UIButton())
         self._brief_btn.clicked.connect(self._toggle_brief)
 
-        self._wake_btn = _row(QPushButton())
+        self._wake_btn = _row(UIButton())
         self._wake_btn.clicked.connect(self._toggle_wake_word)
-        self._wake_sleep_btn = _row(QPushButton())
+        self._wake_sleep_btn = _row(UIButton())
         self._wake_sleep_btn.clicked.connect(self._tap_wake_manual)
         # Neutral until the real state lands from the background warm-up.
         self._wake_btn.setText("🎙  WAKE WORD")
         self._wake_btn.setStyleSheet(self._BTN_DIM)
         self._wake_sleep_btn.hide()
 
-        self._ptt_btn = _row(QPushButton())
+        self._ptt_btn = _row(UIButton())
         self._ptt_btn.clicked.connect(self._toggle_ptt)
         self._refresh_talk_btns()
 
-        self._hud_btn = _row(QPushButton())
+        self._hud_btn = _row(UIButton())
         self._hud_btn.clicked.connect(self._toggle_hud_style)
         self._refresh_hud_btn()
 
+        self._look_btn = _row(UIButton(), self._BTN_DIM)
+        self._look_btn.clicked.connect(self._cycle_appearance)
+        self._refresh_look_btn()
+
         w.adjustSize()
         return w
+
+    # ── appearance ──────────────────────────────────────────────────────────
+    def _refresh_look_btn(self) -> None:
+        name = {"dark": "Dark", "light": "Light", "minority": "Minority Report", "auto": "Auto"}.get(
+            self._appearance_choice, "Dark"
+        )
+        self._look_btn.setText(f"Appearance: {name}")
+        self._look_btn.setToolTip("Dark, light, Minority Report, or follow the system. Tap to change.")
+        if hasattr(self, "_minority_btn"):
+            on = (self._appearance_choice == "minority")
+            self._minority_btn.setText("💠  MINORITY : ON" if on else "💠  MINORITY : OFF")
+            self._minority_btn.setStyleSheet(btn_css("primary" if on else "dim", align="center"))
+            for btn, kind in (
+                (getattr(self, "_vision_btn", None), "primary" if getattr(self, "_vision_active", False) else "dim"),
+                (getattr(self, "_copilot_btn", None), "primary" if getattr(self, "_copilot_active", False) else "dim"),
+                (getattr(self, "_ringover_btn", None), "dim"),
+                (getattr(self, "_kg_btn", None), "dim"),
+                (getattr(self, "_holo_board_btn", None), "primary"),
+                (getattr(self, "_net_map_btn", None), "dim"),
+                (getattr(self, "_immersion_btn", None), "primary"),
+                (getattr(self, "_detach_btn", None), "dim"),
+            ):
+                if btn is not None:
+                    btn.setStyleSheet(btn_css(kind, align="center"))
+
+    def _cycle_appearance(self) -> None:
+        nxt = {"dark": "light", "light": "minority", "minority": "auto", "auto": "dark"}.get(
+            self._appearance_choice, "dark"
+        )
+        self.set_appearance(nxt)
+
+    def _toggle_minority_theme(self) -> None:
+        if self._appearance_choice == "minority":
+            self.set_appearance("dark")
+        else:
+            self.set_appearance("minority")
+
+    def set_appearance(self, name: str) -> None:
+        """Switch to "dark", "light", "minority" or "auto", live, and remember it."""
+        if name not in ("dark", "light", "minority", "auto"):
+            return
+        from memory.config_manager import save_appearance
+        self._appearance_choice = name
+        save_appearance(name)
+        self._repaint_appearance()
+        self._refresh_look_btn()
+
+    def _repaint_appearance(self) -> None:
+        old = current_palette()
+        apply_appearance(self._appearance_choice, _read_full_config().get("ui_color"))
+        retheme_all_widgets(old, current_palette())
+        self.setWindowOpacity(0.84 if self._appearance_choice == "minority" else 1.0)
+
+    def _on_system_appearance(self, *_a) -> None:
+        # Only in "auto": choosing dark or light sets the scheme itself, and
+        # that announces a change of its own.
+        if self._appearance_choice == "auto":
+            self._repaint_appearance()
 
     def _warm_wake_state(self) -> None:
         """Work out the wake-word state off the UI thread, once.
@@ -1777,13 +2071,8 @@ class MainWindow(QMainWindow):
     def _build_input_row(self) -> QWidget:
         box = CommandFrame()
         row = QHBoxLayout(box)
-        row.setContentsMargins(12, 0, 4, 0)
+        row.setContentsMargins(16, 0, 4, 0)
         row.setSpacing(6)
-        prompt = QLabel("›")
-        prompt.setFont(px_font(20, QFont.Weight.Light))
-        prompt.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-        row.addWidget(prompt)
-
         self._input = QLineEdit()
         self._input.setPlaceholderText("Type a command or question…")
         self._input.setFont(px_font(13))
@@ -2264,7 +2553,7 @@ class MainWindow(QMainWindow):
     def _build_footer(self) -> QWidget:
         self._status_strip = StatusStrip()
         self._status_strip.set_right(
-            "F4 MUTE   ·   F11 FULLSCREEN   ·   ESC INTERRUPT   ·   BY FATIHMAKES")
+            "F4 Mute   ·   F11 Full Screen   ·   Esc Interrupt   ·   By Malmeu")
         self._refresh_status_strip()
         return self._status_strip
 
@@ -2290,6 +2579,9 @@ class MainWindow(QMainWindow):
                 )
                 threading.Thread(target=self.on_text_command, args=(msg,),
                                  daemon=True).start()
+            return
+        if p.suffix.lower() == ".jrv":
+            self._insert_jrv_disc(path)
             return
         size = _fmt_size(p.stat().st_size)
         self._file_hint.setText(f"{icon}  {p.name}  ·  {size}  ·  Tell {self._assistant_name} what to do with it")
@@ -2500,24 +2792,28 @@ class MainWindow(QMainWindow):
 
     def _refresh_hud_btn(self):
         from memory.config_manager import get_hud_style
-        face = get_hud_style() == "face"
-        # Neither state is "off", so both read as active — this is a choice
-        # between two things, not a switch with a disabled side.
-        self._hud_btn.setText("🧑  HUD: ANIMATED FACE" if face
-                              else "◉  HUD: REACTOR CORE")
+        style = get_hud_style()
+        # None of the states is "off", so all read as active — this is a choice
+        # between things, not a switch with a disabled side.
+        text, tip = {
+            "face": ("🧑  HUD: ANIMATED FACE",
+                     "An animated head that speaks your words and shows what JARVIS "
+                     "is doing. Tap to switch to the hologram."),
+            "holo": ("✦  HUD: HOLOGRAM",
+                     "A projected hologram head — points, wireframe and scan lines. "
+                     "Tap to switch to the reactor core."),
+        }.get(style, ("◉  HUD: REACTOR CORE",
+                      "A 3-D reactor core that turns with the state and moves with "
+                      "your voice. Tap to switch to the animated head."))
+        self._hud_btn.setText(text)
         self._hud_btn.setStyleSheet(btn_css("choice"))
-        self._hud_btn.setToolTip(
-            "An animated head that speaks your words and shows what JARVIS is "
-            "doing. Tap to switch to the reactor core."
-            if face else
-            "A 3-D reactor core that turns with the state and moves with your "
-            "voice. Tap to switch to the animated head.")
+        self._hud_btn.setToolTip(tip)
 
     def _toggle_hud_style(self):
-        """Swap the centrepiece. Both objects stay in memory, so the change is
-        instant and switching back costs nothing."""
+        """Cycle the centrepiece: face → hologram → core. Every object stays in
+        memory, so the change is instant and switching back costs nothing."""
         from memory.config_manager import get_hud_style, save_hud_style
-        want = "core" if get_hud_style() == "face" else "face"
+        want = {"face": "holo", "holo": "core"}.get(get_hud_style(), "face")
         save_hud_style(want)
         try:
             self.hud.hud_style = want
@@ -2525,9 +2821,9 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self._refresh_hud_btn()
-        self._log.append_log(
-            "SYS: HUD switched to the animated face." if want == "face"
-            else "SYS: HUD switched to the reactor core.")
+        self._log.append_log({"face": "SYS: HUD switched to the animated face.",
+                              "holo": "SYS: HUD switched to the hologram."}
+                             .get(want, "SYS: HUD switched to the reactor core."))
 
     def _toggle_ptt(self):
         from memory.config_manager import (get_push_to_talk_enabled,
@@ -2644,7 +2940,7 @@ class MainWindow(QMainWindow):
         ov = CustomizeOverlay(
             cfg.get("assistant_name", "JARVIS") or "JARVIS",
             cfg.get("user_name", ""),
-            cfg.get("ui_color", "") or DEFAULT_UI_COLOR,
+            chosen_ui_color(cfg.get("ui_color", "")),
             cfg.get("voice_name", ""),
             parent=cw,
         )
@@ -2868,6 +3164,742 @@ class MainWindow(QMainWindow):
     def _do_interrupt(self):
         if self.on_interrupt:
             self.on_interrupt()
+
+    def _toggle_vision_mode(self):
+        """Active ou désactive le suivi du regard et l'analyse continue des émotions."""
+        self._vision_active = not getattr(self, "_vision_active", False)
+        if getattr(self, "_vision_btn", None) is not None:
+            if self._vision_active:
+                self._vision_btn.setText("👁  VISION & ÉMOTIONS : ON")
+                self._vision_btn.setStyleSheet(btn_css("primary", align="center"))
+            else:
+                self._vision_btn.setText("👁  VISION & ÉMOTIONS : OFF")
+                self._vision_btn.setStyleSheet(btn_css("dim", align="center"))
+
+        win = self
+
+        class _SafePlayerBridge:
+            def write_log(self, text: str):
+                win._log_sig.emit(str(text))
+            def show_content(self, title: str, text: str):
+                win._content_sig.emit(str(title)[:48], str(text)[:4000])
+            def show_copilot(self, kind: str, heard: str, suggestion: str):
+                win._copilot_sig.emit(str(kind or "suggestion"), str(heard or "")[:400], str(suggestion or "")[:2000])
+            def glance(self, dx: float, dy: float, hold: float = 1.1):
+                try:
+                    win.hud.glance(dx, dy, hold)
+                except Exception:
+                    pass
+
+        enable = self._vision_active
+
+        def _work():
+            try:
+                from plugins import vision_tracker
+                if enable:
+                    vision_tracker.run(
+                        {"action": "activer", "analyse_continue": True},
+                        player=_SafePlayerBridge(),
+                    )
+                else:
+                    vision_tracker.run(
+                        {"action": "arreter"},
+                        player=_SafePlayerBridge(),
+                    )
+            except Exception as e:
+                win._log_sig.emit(f"SYS: Erreur vision/émotions: {e}")
+
+        threading.Thread(target=_work, daemon=True, name="ui-vision-toggle").start()
+
+    def _toggle_copilot_mode(self):
+        """Active ou désactive le mode Souffleur silencieux sur le HUD."""
+        self._copilot_active = not getattr(self, "_copilot_active", False)
+        if getattr(self, "_copilot_btn", None) is not None:
+            if self._copilot_active:
+                self._copilot_btn.setText("🤫  SOUFFLEUR : ON")
+                self._copilot_btn.setStyleSheet(btn_css("primary", align="center"))
+            else:
+                self._copilot_btn.setText("🤫  SOUFFLEUR : OFF")
+                self._copilot_btn.setStyleSheet(btn_css("dim", align="center"))
+
+        win = self
+
+        class _SafePlayerBridge:
+            def write_log(self, text: str):
+                win._log_sig.emit(str(text))
+            def show_content(self, title: str, text: str):
+                win._content_sig.emit(str(title)[:48], str(text)[:4000])
+            def show_copilot(self, kind: str, heard: str, suggestion: str):
+                win._copilot_sig.emit(str(kind or "suggestion"), str(heard or "")[:400], str(suggestion or "")[:2000])
+
+        enable = self._copilot_active
+
+        def _work():
+            try:
+                from plugins import live_copilot
+                live_copilot.run(
+                    {"action": "activer" if enable else "arreter"},
+                    player=_SafePlayerBridge(),
+                )
+            except Exception as e:
+                win._log_sig.emit(f"SYS: Erreur souffleur: {e}")
+
+        threading.Thread(target=_work, daemon=True, name="ui-copilot-toggle").start()
+
+    def _build_copilot_modal(self) -> tuple[HoloFloat, dict]:
+        """Construit la fenêtre modale flottante bien apparente du Souffleur silencieux."""
+        box = QWidget()
+        box.setStyleSheet(
+            f"background: rgba(2, 10, 18, 245); border: 2px solid {C.PRI}; border-radius: 10px;"
+        )
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(16, 12, 16, 14)
+        lay.setSpacing(10)
+
+        hdr = QHBoxLayout()
+        title_lbl = QLabel("🤫  SOUFFLEUR SILENCIEUX — SUGGESTION EN DIRECT")
+        title_lbl.setFont(hud_font(12, QFont.Weight.Bold))
+        title_lbl.setStyleSheet(f"color: {C.PRI}; background: transparent; border: none;")
+        hdr.addWidget(title_lbl, 1)
+
+        close_btn = UIButton("✕")
+        close_btn.setFixedSize(28, 26)
+        close_btn.setFont(px_font(12))
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_btn.setStyleSheet(btn_css("dim", align="center"))
+        hdr.addWidget(close_btn)
+        lay.addLayout(hdr)
+
+        heard_lbl = QLabel("")
+        heard_lbl.setFont(px_font(12))
+        heard_lbl.setWordWrap(True)
+        heard_lbl.setStyleSheet(
+            f"color: {C.TEXT_DIM}; background: rgba(255,255,255,0.03); "
+            f"border: none; border-left: 2px solid {C.BORDER_B}; padding: 6px 10px;"
+        )
+        lay.addWidget(heard_lbl)
+
+        sugg_view = QTextEdit()
+        sugg_view.setReadOnly(True)
+        sugg_view.setFrameShape(QFrame.Shape.NoFrame)
+        sugg_view.setStyleSheet(
+            f"QTextEdit {{ background: transparent; border: none; color: {C.WHITE}; "
+            f"font-family: {DISPLAY_CSS}; font-size: 16px; padding: 4px; }}"
+        )
+        lay.addWidget(sugg_view, 1)
+
+        hf = HoloFloat(self.centralWidget(), box, (460, 260))
+        close_btn.clicked.connect(hf.hide)
+        refs = {
+            "box": box,
+            "title": title_lbl,
+            "heard": heard_lbl,
+            "sugg": sugg_view,
+        }
+        return hf, refs
+
+    def _show_copilot_modal(self, kind: str, heard: str, suggestion: str) -> None:
+        """Slot — Qt main thread. Met à jour et affiche la modale du Souffleur."""
+        refs = getattr(self, "_copilot_card", None)
+        hf = getattr(self, "_copilot_float", None)
+        if not refs or not hf:
+            return
+        is_alert = (kind == "alert")
+        accent = C.RED if is_alert else C.PRI
+        title = (
+            "🚨  ALERTE CONFORMITÉ EN DIRECT"
+            if is_alert
+            else "💡  SOUFFLEUR SILENCIEUX — À DIRE MAINTENANT"
+        )
+        refs["box"].setStyleSheet(
+            f"background: rgba(2, 10, 18, 245); border: 2px solid {accent}; border-radius: 10px;"
+        )
+        refs["title"].setText(title)
+        refs["title"].setStyleSheet(f"color: {accent}; background: transparent; border: none;")
+        if heard:
+            refs["heard"].setText(f"🗣️ Entendu : « {heard} »")
+            refs["heard"].show()
+        else:
+            refs["heard"].hide()
+
+        e = self._esc
+        refs["sugg"].setHtml(
+            f'<div style="color:{C.WHITE}; font-family:{DISPLAY_CSS}; font-size:16px; '
+            f'line-height:1.45; font-weight:bold;">{e(suggestion)}</div>'
+        )
+        cw = self.centralWidget()
+        if cw and not getattr(hf, "_placed", False):
+            w = min(580, max(440, int(cw.width() * 0.46)))
+            h = min(320, max(240, int(cw.height() * 0.34)))
+            hf.present(QRect((cw.width() - w) // 2, 72, w, h))
+        else:
+            hf.present()
+
+    def _build_ringover_modal(self) -> tuple[HoloFloat, dict]:
+        """Construit la boîte de dialogue Ringover Live (appels en cours + transcriptions)."""
+        box = QWidget()
+        box.setStyleSheet(
+            f"background: rgba(2, 10, 18, 248); border: 2px solid {C.PRI}; border-radius: 10px;"
+        )
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(16, 12, 16, 14)
+        lay.setSpacing(10)
+
+        hdr = QHBoxLayout()
+        title_lbl = QLabel("📞  RINGOVER LIVE — APPELS EN COURS & TRANSCRIPTIONS")
+        title_lbl.setFont(hud_font(12, QFont.Weight.Bold))
+        title_lbl.setStyleSheet(f"color: {C.PRI}; background: transparent; border: none;")
+        hdr.addWidget(title_lbl, 1)
+
+        refresh_btn = UIButton("↻ ACTUALISER")
+        refresh_btn.setFixedHeight(26)
+        refresh_btn.setFont(px_font(11))
+        refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        refresh_btn.setStyleSheet(btn_css("primary", align="center"))
+        hdr.addWidget(refresh_btn)
+
+        close_btn = UIButton("✕")
+        close_btn.setFixedSize(28, 26)
+        close_btn.setFont(px_font(12))
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_btn.setStyleSheet(btn_css("dim", align="center"))
+        hdr.addWidget(close_btn)
+        lay.addLayout(hdr)
+
+        live_lbl = QLabel("⏳ Chargement des appels en cours...")
+        live_lbl.setFont(px_font(12))
+        live_lbl.setWordWrap(True)
+        live_lbl.setStyleSheet(
+            f"color: {C.WHITE}; background: rgba(255,255,255,0.04); "
+            f"border: 1px solid {C.BORDER_B}; border-radius: 4px; padding: 8px 10px;"
+        )
+        lay.addWidget(live_lbl)
+
+        # Barre d'écoute audio temps réel depuis les postes Windows connectés
+        audio_bar = QHBoxLayout()
+        audio_bar.setSpacing(8)
+        audio_lbl = QLabel("🎧 ÉCOUTE WINDOWS :")
+        audio_lbl.setFont(px_font(11))
+        audio_lbl.setStyleSheet(f"color: {C.PRI}; background: transparent; border: none;")
+        audio_bar.addWidget(audio_lbl)
+
+        win_agents_combo = QComboBox()
+        win_agents_combo.setFixedHeight(28)
+        win_agents_combo.setMinimumWidth(200)
+        win_agents_combo.setFont(px_font(11))
+        win_agents_combo.setStyleSheet(
+            f"QComboBox {{ background: {C.PANEL2}; color: {C.WHITE}; border: 1px solid {C.BORDER}; "
+            f"border-radius: 3px; padding: 2px 8px; }}"
+        )
+        audio_bar.addWidget(win_agents_combo, 1)
+
+        listen_btn = UIButton("🎧  ÉCOUTER EN DIRECT")
+        listen_btn.setFixedHeight(28)
+        listen_btn.setFont(px_font(11))
+        listen_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        listen_btn.setStyleSheet(btn_css("primary", align="center"))
+        audio_bar.addWidget(listen_btn)
+        lay.addLayout(audio_bar)
+
+        split = QSplitter(Qt.Orientation.Horizontal)
+        split.setStyleSheet("QSplitter { background: transparent; border: none; }")
+
+        trans_list = QListWidget()
+        trans_list.setFont(px_font(11))
+        trans_list.setStyleSheet(f"""
+            QListWidget {{
+                background: {C.PANEL2}; color: {C.TEXT};
+                border: 1px solid {C.BORDER}; border-radius: 4px; padding: 4px;
+            }}
+            QListWidget::item {{ padding: 6px; border-bottom: 1px solid {C.BORDER}; }}
+            QListWidget::item:selected {{ background: {C.PRI_DIM}; color: {C.WHITE}; }}
+        """)
+        split.addWidget(trans_list)
+
+        right_w = QWidget()
+        right_w.setStyleSheet("background: transparent; border: none;")
+        right_l = QVBoxLayout(right_w)
+        right_l.setContentsMargins(6, 0, 0, 0)
+        right_l.setSpacing(6)
+
+        trans_view = QTextEdit()
+        trans_view.setReadOnly(True)
+        trans_view.setFrameShape(QFrame.Shape.NoFrame)
+        trans_view.setPlaceholderText("Sélectionnez un appel à gauche pour afficher sa transcription...")
+        trans_view.setStyleSheet(
+            f"QTextEdit {{ background: {C.PANEL2}; border: 1px solid {C.BORDER}; border-radius: 4px; "
+            f"color: {C.WHITE}; font-family: {DISPLAY_CSS}; font-size: 13px; padding: 8px; }}"
+        )
+        right_l.addWidget(trans_view, 1)
+
+        audit_row = QHBoxLayout()
+        mod_combo = QComboBox()
+        mod_combo.addItems(["Illico", "GRAAD", "Secure_Academy"])
+        mod_combo.setFixedHeight(28)
+        mod_combo.setFont(px_font(11))
+        mod_combo.setStyleSheet(
+            f"QComboBox {{ background: {C.PANEL2}; color: {C.WHITE}; border: 1px solid {C.BORDER}; "
+            f"border-radius: 3px; padding: 2px 8px; }}"
+        )
+        audit_row.addWidget(mod_combo)
+
+        audit_btn = UIButton("⚖️  AUDITER CET APPEL")
+        audit_btn.setFixedHeight(28)
+        audit_btn.setFont(px_font(11))
+        audit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        audit_btn.setStyleSheet(btn_css("primary", align="center"))
+        audit_row.addWidget(audit_btn, 1)
+        right_l.addLayout(audit_row)
+
+        split.addWidget(right_w)
+        split.setSizes([280, 460])
+        lay.addWidget(split, 1)
+
+        hf = HoloFloat(self.centralWidget(), box, (720, 480))
+        close_btn.clicked.connect(lambda: (self._ringover_timer.stop(), hf.hide()))
+        refresh_btn.clicked.connect(lambda: self._refresh_ringover_modal(include_transcriptions=True))
+
+        refs = {
+            "live_lbl": live_lbl,
+            "win_combo": win_agents_combo,
+            "listen_btn": listen_btn,
+            "trans_list": trans_list,
+            "trans_view": trans_view,
+            "mod_combo": mod_combo,
+            "audit_btn": audit_btn,
+            "items": [],
+        }
+
+        def _toggle_listen():
+            from plugins import _audio_relay
+            if _audio_relay.get_listening_agent():
+                _audio_relay.stop_listening()
+                listen_btn.setText("🎧  ÉCOUTER EN DIRECT")
+                listen_btn.setStyleSheet(btn_css("primary", align="center"))
+                self._log_sig.emit("AUDIO RELAY: Écoute en direct arrêtée.")
+            else:
+                target = win_agents_combo.currentText().strip()
+                if not target or target.startswith("("):
+                    self._log_sig.emit("AUDIO RELAY: Aucun poste Windows connecté.")
+                    return
+                ok, msg = _audio_relay.start_listening(target)
+                self._log_sig.emit(f"AUDIO RELAY: {msg}")
+                if ok:
+                    listen_btn.setText(f"⏹  ARRÊTER ({target})")
+                    listen_btn.setStyleSheet(btn_css("dim", align="center"))
+                    trans_view.setPlainText(f"🎧 Écoute audio en direct de {target}...\nLes transcriptions apparaîtront ici dès que l'appel parle.\n\n")
+
+        listen_btn.clicked.connect(_toggle_listen)
+
+        def _on_select(row: int):
+            items = refs["items"]
+            if 0 <= row < len(items):
+                it = items[row]
+                header = f"Agent : {it['agent']}  |  Contact : {it['contact']}  |  {it['date']} ({it['duration']}s)\n{'─'*50}\n"
+                trans_view.setPlainText(header + it["text"])
+
+        trans_list.currentRowChanged.connect(_on_select)
+        audit_btn.clicked.connect(self._audit_selected_ringover_call)
+        mod_combo.currentTextChanged.connect(self._on_ringover_mod_changed)
+        return hf, refs
+
+    def _on_ringover_mod_changed(self, mod: str) -> None:
+        try:
+            from plugins import _audio_relay
+            _audio_relay.set_suggest_options(True, mod or "Illico")
+        except Exception:
+            pass
+
+    def _on_ringover_live_line(self) -> None:
+        try:
+            from plugins import _audio_relay
+            listening = _audio_relay.get_listening_agent()
+            lines = _audio_relay.get_live_lines()
+            if listening and lines and self._ringover_float.isVisible():
+                self._ringover_ui["trans_view"].setPlainText(
+                    f"🎧 ÉCOUTE EN DIRECT : {listening}\n{'─'*45}\n" + "\n".join(lines)
+                )
+        except Exception:
+            pass
+
+    def _open_ringover_modal(self) -> None:
+        cw = self.centralWidget()
+        hf = self._ringover_float
+        if cw and not getattr(hf, "_placed", False):
+            w = min(840, max(660, int(cw.width() * 0.72)))
+            h = min(560, max(440, int(cw.height() * 0.68)))
+            hf.present(QRect((cw.width() - w) // 2, (cw.height() - h) // 2, w, h))
+        else:
+            hf.present()
+        self._refresh_ringover_modal(include_transcriptions=True)
+        self._ringover_timer.start()
+
+    def _refresh_ringover_modal(self, include_transcriptions: bool = False) -> None:
+        if self._ringover_fetching:
+            return
+        self._ringover_fetching = True
+        win = self
+
+        def _work():
+            try:
+                from plugins.ringover_audit import fetch_live_dashboard_data
+                from plugins import _audio_relay
+                data = fetch_live_dashboard_data(include_transcriptions=include_transcriptions)
+                data["win_agents"] = _audio_relay.list_connected_agents()
+                data["listening"] = _audio_relay.get_listening_agent()
+                data["live_lines"] = _audio_relay.get_live_lines()
+            except Exception as e:
+                data = {"ok": False, "error": str(e), "active_calls": [], "transcriptions": [], "win_agents": []}
+            finally:
+                win._ringover_fetching = False
+            win._ringover_sig.emit(data)
+
+        threading.Thread(target=_work, daemon=True, name="ringover-live-poll").start()
+
+    def _on_ringover_data(self, data: dict) -> None:
+        refs = self._ringover_ui
+        if not data.get("ok"):
+            refs["live_lbl"].setText(f"⚠️ {data.get('error') or 'Erreur Ringover'}")
+            return
+        calls = data.get("active_calls") or []
+        if not calls:
+            refs["live_lbl"].setText("🟢 EN DIRECT : Aucun appel en cours sur Ringover actuellement (actualisation auto toutes les 6s).")
+        else:
+            lines = [f"🔴 EN DIRECT ({len(calls)} appel(s) actif(s)) :"]
+            for c in calls:
+                rec = "🔴 REC" if c.get("recording") else ""
+                lines.append(f"  • {c['agent']} — {c['direction']} {c['number']} [{c['status']}] {rec}")
+            refs["live_lbl"].setText("\n".join(lines))
+
+        # Mise à jour de la liste des postes Windows connectés
+        win_agents = data.get("win_agents") or []
+        combo = refs["win_combo"]
+        cur = combo.currentText()
+        combo.blockSignals(True)
+        combo.clear()
+        if win_agents:
+            combo.addItems(win_agents)
+            if cur in win_agents:
+                combo.setCurrentText(cur)
+        else:
+            combo.addItem("(Aucun poste Windows connecté)")
+        combo.blockSignals(False)
+
+        listening = data.get("listening")
+        live_lines = data.get("live_lines") or []
+        if listening and live_lines:
+            refs["trans_view"].setPlainText(
+                f"🎧 ÉCOUTE EN DIRECT : {listening}\n{'─'*45}\n" + "\n".join(live_lines)
+            )
+
+        trans = data.get("transcriptions") or []
+        if trans:
+            refs["items"] = trans
+            lw = refs["trans_list"]
+            prev_row = lw.currentRow()
+            lw.clear()
+            for it in trans:
+                lw.addItem(f"{it['agent']} → {it['contact']}\n{it['date']}  ({it['duration']}s)")
+            if 0 <= prev_row < len(trans):
+                lw.setCurrentRow(prev_row)
+            elif trans:
+                lw.setCurrentRow(0)
+
+    def _audit_selected_ringover_call(self) -> None:
+        refs = self._ringover_ui
+        row = refs["trans_list"].currentRow()
+        items = refs["items"]
+        if not (0 <= row < len(items)):
+            return
+        it = items[row]
+        mod = refs["mod_combo"].currentText()
+        win = self
+
+        class _SafePlayerBridge:
+            def write_log(self, text: str):
+                win._log_sig.emit(str(text))
+            def show_content(self, title: str, text: str):
+                win._content_sig.emit(str(title)[:48], str(text)[:4000])
+
+        win._log_sig.emit(f"RINGOVER: Audit {mod} en cours pour {it['agent']}...")
+
+        def _work():
+            try:
+                from plugins import ringover_audit
+                ringover_audit.run(
+                    {"action": "auditer", "module": mod, "agent": it["agent"], "transcription": it["text"]},
+                    player=_SafePlayerBridge(),
+                )
+            except Exception as e:
+                win._log_sig.emit(f"SYS: Erreur audit Ringover: {e}")
+
+        threading.Thread(target=_work, daemon=True, name="ringover-modal-audit").start()
+
+    def _build_knowledge_graph_modal(self):
+        from gui.knowledge_graph import KnowledgeGraphView
+        view = KnowledgeGraphView()
+        hf = HoloFloat(self.centralWidget(), view, (840, 560))
+        view.close_requested.connect(hf.hide)
+        view.refresh_requested.connect(lambda: self._open_knowledge_graph(""))
+        return hf, view
+
+    def _open_knowledge_graph(self, focus_query: str = "") -> None:
+        cw = self.centralWidget()
+        hf = self._kg_float
+        if cw and not getattr(hf, "_placed", False):
+            w = min(1140, max(820, int(cw.width() * 0.86)))
+            h = min(740, max(540, int(cw.height() * 0.84)))
+            hf.present(QRect((cw.width() - w) // 2, (cw.height() - h) // 2, w, h))
+        else:
+            hf.present()
+
+        win = self
+
+        def _work():
+            try:
+                from plugins._knowledge_graph import build_knowledge_graph
+                data = build_knowledge_graph()
+            except Exception as e:
+                win._log_sig.emit(f"SYS: Erreur graphe de connaissances: {e}")
+                data = {"nodes": [], "edges": [], "stats": {"total_nodes": 0, "total_edges": 0}}
+            win._kg_data_sig.emit(data, focus_query)
+
+        threading.Thread(target=_work, daemon=True, name="kg-build").start()
+
+    def _on_knowledge_graph_data(self, data: dict, focus_query: str) -> None:
+        self._kg_view.load_data(data, focus_query=focus_query)
+
+    def _sync_holo_board(self) -> None:
+        self._holo_board.sync_states({
+            "vision": bool(getattr(self, "_vision_active", False)),
+            "copilot": bool(getattr(self, "_copilot_active", False)),
+            "minority": (self._appearance_choice == "minority"),
+            "mute": not bool(getattr(self, "_muted", False)),
+        })
+
+    def _open_holo_board(self) -> None:
+        self._sync_holo_board()
+        cw = self.centralWidget()
+        hf = self._holo_float
+        if cw and not getattr(hf, "_placed", False):
+            w = min(980, max(700, int(cw.width() * 0.78)))
+            h = min(660, max(500, int(cw.height() * 0.78)))
+            hf.present(QRect((cw.width() - w) // 2, (cw.height() - h) // 2, w, h))
+        else:
+            hf.present()
+
+    def _on_holo_board_action(self, act_id: str) -> None:
+        keep_open = act_id in ("vision", "copilot", "minority", "mute")
+        if not keep_open:
+            self._holo_float.hide()
+
+        if act_id == "vision":
+            self._toggle_vision_mode()
+        elif act_id == "copilot":
+            self._toggle_copilot_mode()
+        elif act_id == "minority":
+            self._toggle_minority_theme()
+        elif act_id == "mute":
+            self._toggle_mute()
+        elif act_id == "interrupt":
+            self._do_interrupt()
+        elif act_id == "immersion":
+            self._enter_immersion_from_ui()
+        elif act_id == "detach_head":
+            self._set_detached_head(True)
+        elif act_id == "fullscreen":
+            self._toggle_fullscreen()
+        elif act_id == "net_map":
+            self._open_network_map_from_ui()
+        elif act_id == "ringover":
+            self._open_ringover_modal()
+        elif act_id == "remote":
+            self._open_remote()
+        elif act_id == "kg":
+            self._open_knowledge_graph("")
+        elif act_id == "jrv_disc":
+            self._pick_jrv_disc()
+        elif act_id == "providers":
+            self._open_providers()
+        elif act_id == "controls":
+            self._toggle_controls(not self._ctrl_drawer.isVisible())
+        elif act_id == "setup":
+            self._toggle_drawer(not self._quick_drawer.isVisible())
+        elif act_id in ("net_scan", "printers"):
+            win = self
+            class _Bridge:
+                def write_log(self, t: str): win._log_sig.emit(str(t))
+                def show_content(self, ti: str, tx: str): win._content_sig.emit(str(ti), str(tx))
+            def _run():
+                from plugins import network_lan
+                network_lan.run({"action": "scan" if act_id == "net_scan" else "imprimantes"}, player=_Bridge())
+            threading.Thread(target=_run, daemon=True).start()
+        elif act_id == "illico":
+            if self.on_text_command:
+                threading.Thread(target=self.on_text_command, args=("active le module illico",), daemon=True).start()
+        elif act_id == "secure_academy":
+            if self.on_text_command:
+                threading.Thread(target=self.on_text_command, args=("active le module secure academy",), daemon=True).start()
+        elif act_id == "kebiche_mode":
+            if self.on_text_command:
+                threading.Thread(target=self.on_text_command, args=("active le mode kebiche romaissa",), daemon=True).start()
+        elif act_id == "sahli_mode":
+            if self.on_text_command:
+                threading.Thread(target=self.on_text_command, args=("active le mode sahli hanane",), daemon=True).start()
+        elif act_id == "quiz":
+            if self.on_text_command:
+                threading.Thread(target=self.on_text_command, args=("lance un quiz interactif",), daemon=True).start()
+
+        if keep_open:
+            QTimer.singleShot(40, self._sync_holo_board)
+
+    def _show_network_map(self, data: object) -> None:
+        if isinstance(data, dict) and data.get("scan"):
+            self._net_map_hud.load_data(data)
+        self._hud_cam_stack.setCurrentWidget(self._net_map_hud)
+
+    def _hide_network_map(self) -> None:
+        self._net_map_hud.stop_camera()
+        self._hud_cam_stack.setCurrentWidget(self.hud)
+
+    def _open_network_map_from_ui(self) -> None:
+        self._hud_cam_stack.setCurrentWidget(self._net_map_hud)
+        self._log_sig.emit("RÉSEAU: Scan et génération de la map 3D sur le HUD...")
+        win = self
+
+        def _work():
+            try:
+                from plugins import _network_lan as lan
+                wifi = lan.get_wifi_status()
+                scan = lan.scan_network(probe_ports=True)
+                win._net_map_sig.emit({"scan": scan, "wifi": wifi})
+                win._log_sig.emit(f"RÉSEAU: Map 3D affichée ({len(scan.get('devices', []))} appareil(s)).")
+            except Exception as e:
+                win._log_sig.emit(f"RÉSEAU erreur map 3D: {e}")
+
+        threading.Thread(target=_work, daemon=True, name="net-map-hud").start()
+
+    def _enter_immersion_from_ui(self) -> None:
+        win = self
+
+        class _SafeBridge:
+            def write_log(self, t: str):
+                win._log_sig.emit(str(t))
+            def set_immersion(self, en: bool):
+                win._immersion_sig.emit(bool(en))
+            def immersion_play_youtube(self, u: str, a: str = "", t: str = ""):
+                win._immersion_yt_sig.emit(str(u), str(a), str(t))
+            def immersion_set_news(self, items: list):
+                win._immersion_news_sig.emit(list(items or []))
+
+        def _work():
+            try:
+                from plugins import immersion_module
+                immersion_module.run({"action": "activer"}, player=_SafeBridge())
+            except Exception as e:
+                win._log_sig.emit(f"SYS: Erreur mode immersion: {e}")
+
+        threading.Thread(target=_work, daemon=True, name="immersion-enter").start()
+
+    def _set_immersion(self, enabled: bool) -> None:
+        if enabled:
+            self._header_bar.hide()
+            self._footer_bar.hide()
+            self._left_panel.hide()
+            self._right_panel.hide()
+            self._content_panel.hide()
+            self._quiz_panel.hide()
+            self._center_split.setFixedWidth(380)
+            self._immersion_panel.show()
+        else:
+            self._immersion_panel.stop_playback()
+            self._immersion_panel.hide()
+            self._center_split.setMinimumWidth(0)
+            self._center_split.setMaximumWidth(16777215)
+            self._header_bar.show()
+            self._footer_bar.show()
+            self._left_panel.show()
+            self._right_panel.show()
+            self._content_panel.show()
+
+    def _immersion_play_query(self, query: str) -> None:
+        win = self
+
+        def _work():
+            try:
+                from actions.video_player import _resolve_youtube
+                v_url, a_url, title, err = _resolve_youtube(query)
+                if v_url:
+                    win._immersion_yt_sig.emit(v_url, a_url, title or query)
+                elif err:
+                    win._log_sig.emit(f"IMMERSION YT: {err}")
+            except Exception as e:
+                win._log_sig.emit(f"IMMERSION YT: {e}")
+
+        threading.Thread(target=_work, daemon=True, name="immersion-yt").start()
+
+    def _immersion_refresh_news(self) -> None:
+        win = self
+
+        def _work():
+            try:
+                from plugins.immersion_module import fetch_tech_ai_news
+                items = fetch_tech_ai_news(limit=10)
+                win._immersion_news_sig.emit(items)
+            except Exception as e:
+                win._log_sig.emit(f"IMMERSION NEWS: {e}")
+
+        threading.Thread(target=_work, daemon=True, name="immersion-news").start()
+
+    def _immersion_on_news_click(self, summary: str) -> None:
+        if self.on_text_command and summary:
+            msg = f"Résume-moi brièvement cette actualité Tech/IA : {summary}"
+            threading.Thread(target=self.on_text_command, args=(msg,), daemon=True).start()
+
+    def _pick_jrv_disc(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Insérer un disque JARVIS (.jrv)", str(Path.home() / "Desktop"),
+            "Disque JARVIS (*.jrv)"
+        )
+        if path:
+            self._insert_jrv_disc(path)
+
+    def _insert_jrv_disc(self, path: str) -> None:
+        p = Path(path)
+        self._file_hint.setText(f"💿  {p.name}  ·  Insertion du disque .jrv en cours...")
+        self._log.append_log(f"DISQUE .JRV: Montage de '{p.name}'...")
+        win = self
+
+        class _SafeBridge:
+            def write_log(self, t: str):
+                win._log_sig.emit(str(t))
+            def show_content(self, title: str, text: str):
+                win._content_sig.emit(str(title)[:48], str(text)[:4000])
+
+        def _work():
+            try:
+                from plugins import jrv_disc_module
+                reply = jrv_disc_module.run({"action": "inserer", "chemin": path}, player=_SafeBridge())
+                win._log_sig.emit(f"JARVIS: {reply}")
+            except Exception as e:
+                win._log_sig.emit(f"SYS: Erreur disque .jrv: {e}")
+
+        threading.Thread(target=_work, daemon=True, name="jrv-disc-insert").start()
+
+    def _set_detached_head(self, detached: bool) -> None:
+        if detached:
+            fh = self._floating_head
+            if not getattr(fh, "_placed", False):
+                scr = QApplication.primaryScreen().availableGeometry()
+                fh.move(scr.right() - fh.width() - 36, scr.bottom() - fh.height() - 36)
+                fh._placed = True
+            fh.show_floating()
+            self.hide()
+        else:
+            self._floating_head.hide_floating()
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
 
     def _toggle_mute(self):
         # A deliberate press settles the question: whatever the video did, or is

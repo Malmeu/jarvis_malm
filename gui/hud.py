@@ -36,10 +36,11 @@ from PyQt6.QtWidgets import (
 from gui.theme import (
     C,
     HoloAvatar,
+    is_minority,
     qcol,
 )
 
-from gui.style import blend, chamfer, px_font, with_alpha
+from gui.style import blend, chamfer_45, nice, px_font, rounded, surface, with_alpha
 
 try:
     from gui.reactor import Reactor3D
@@ -51,7 +52,7 @@ class HudCanvas(QWidget):
     def __init__(self, face_path: str, assistant_name: str = "J.A.R.V.I.S", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
-        self.setMinimumSize(300, 300)
+        self.setMinimumSize(280, 300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         self.muted    = False
@@ -61,12 +62,16 @@ class HudCanvas(QWidget):
 
         # The holographic head that fills the HUD. If it could not be imported
         # we fall back to the old glowing core so the panel is never empty.
-        self._avatar = None
+        self._face_avatar = self._holo_avatar = None
         if HoloAvatar is not None:
             try:
-                self._avatar = HoloAvatar()
+                self._face_avatar = HoloAvatar()
             except Exception:
-                self._avatar = None
+                self._face_avatar = None
+            try:
+                self._holo_avatar = HoloAvatar("holo")
+            except Exception:
+                self._holo_avatar = None
 
         # The reactor core in three dimensions (gui/reactor.py). The flat ring
         # stack it replaced is kept whole as _paint_core_classic, and it is
@@ -122,6 +127,16 @@ class HudCanvas(QWidget):
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
         self._tmr.start(16)
+
+    @property
+    def _avatar(self):
+        """The head the current style draws: the hologram, the animated face,
+        or None for the reactor core."""
+        if self.hud_style == "holo":
+            return self._holo_avatar or self._face_avatar
+        if self.hud_style == "face":
+            return self._face_avatar
+        return None
 
     def glance(self, dx: float, dy: float, hold: float = 1.1) -> None:
         """Ask the avatar to look somewhere for a moment (see HoloAvatar.glance)."""
@@ -200,91 +215,42 @@ class HudCanvas(QWidget):
             self._live_amp = lv
 
     def _make_grid(self, W: int, H: int) -> QPixmap:
-        """Pre-render the static backdrop — atmosphere, workshop floor, bokeh
-        and the screen frame — once per size and theme, so paintEvent blits one
-        pixmap instead of redrawing a scene every frame.
-
-        The floor is a perspective grid receding to a horizon with two rows of
-        lights along it, after the workshop the HUD is modelled on; the bokeh
-        are out-of-focus lights, mostly cool with a few warm. The layout is
-        seeded, so it is the same scene on every launch."""
+        """Pre-render the static backdrop — a card like the other panels, with a
+        soft pool of light behind the centrepiece — once per size and theme, so
+        paintEvent blits one pixmap instead of redrawing it every frame."""
         W, H = max(1, W), max(1, H)
-        pm = QPixmap(W, H)
+        dpr = self.devicePixelRatioF()
+        pm = QPixmap(int(W * dpr), int(H * dpr))
+        pm.setDevicePixelRatio(dpr)
         pm.fill(qcol(C.BG))
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        cx = W / 2
-
-        g = QRadialGradient(cx, H * 0.42, max(W, H) * 0.62)
-        g.setColorAt(0.0, blend(C.PRI, 0.10))
-        g.setColorAt(0.55, blend(C.PRI, 0.035))
-        g.setColorAt(1.0, qcol(C.BG))
-        p.fillRect(QRectF(0, 0, W, H), QBrush(g))
-
-        hy, vy = H * 0.70, H * 0.52
-        p.save()
-        p.setClipRect(QRectF(0, hy, W, H - hy))
-        for i in range(-14, 15):
-            x = cx + i * W * 0.11
-            p.setPen(QPen(blend(C.PRI, 0.10 * (1 - abs(i) / 16)), 1))
-            p.drawLine(QLineF(cx + (x - cx) * 0.05, vy, x, H))
-        y, step = hy, 5.0
-        while y < H:
-            k = (y - hy) / max(1.0, H - hy)
-            p.setPen(QPen(blend(C.PRI, 0.03 + 0.09 * k), 1))
-            p.drawLine(QLineF(0, y, W, y))
-            y += step
-            step *= 1.28
-        p.setPen(Qt.PenStyle.NoPen)
-        for side in (-1, 1):
-            for j in range(3, 12):
-                t = j / 11
-                x = cx + side * (W * 0.16 + t * t * W * 0.26)
-                yy = hy + (H - hy) * t * t
-                rr = (0.6 + 1.4 * t) * 3
-                gg = QRadialGradient(x, yy, rr)
-                gg.setColorAt(0.0, with_alpha(C.WHITE, 0.30 * (0.3 + t)))
-                gg.setColorAt(0.35, with_alpha(C.PRI, 0.12 * (0.3 + t)))
-                gg.setColorAt(1.0, with_alpha(C.PRI, 0.0))
-                p.setBrush(QBrush(gg))
-                p.drawEllipse(QPointF(x, yy), rr, rr)
-        p.restore()
-
-        lg = QLinearGradient(0, 0, W, 0)
-        lg.setColorAt(0.0, with_alpha(C.PRI, 0.0))
-        lg.setColorAt(0.5, with_alpha(C.PRI, 0.35))
-        lg.setColorAt(1.0, with_alpha(C.PRI, 0.0))
-        p.setPen(QPen(QBrush(lg), 1))
-        p.drawLine(QLineF(0, hy, W, hy))
-
-        rnd = random.Random(57)
-        p.setPen(Qt.PenStyle.NoPen)
-        for _ in range(int(W * H / 9000)):
-            x, yy = rnd.uniform(0, W), rnd.uniform(0, H * 0.72)
-            rr = rnd.uniform(0.8, 3.2) * 3
-            warm = rnd.random() < 0.12
-            c = C.ACC2 if warm else (C.WHITE if rnd.random() < 0.3 else C.PRI)
-            a = rnd.uniform(0.08, 0.40)
-            gg = QRadialGradient(x, yy, rr)
-            gg.setColorAt(0.0, with_alpha(c, a))
-            gg.setColorAt(1.0, with_alpha(c, 0.0))
-            p.setBrush(QBrush(gg))
-            p.drawEllipse(QPointF(x, yy), rr, rr)
-
-        # the screen's edge: a thin chamfered frame with lit corners
-        m, cut, arm = 6, 16, 46
+        rect = QRectF(0.5, 0.5, W - 1, H - 1)
+        shape = chamfer_45(rect, 16.0) if is_minority() else rounded(rect, 18)
+        p.setPen(QPen(with_alpha(C.PRI, 0.45), 1.2) if is_minority() else Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(qcol(C.DARK)))
+        p.drawPolygon(shape)
+        if is_minority():
+            # Grille tactique et cercles concentriques style Minority Report
+            p.setPen(QPen(with_alpha(C.PRI, 0.08), 1.0))
+            for x in range(36, W, 36):
+                p.drawLine(x, 12, x, H - 12)
+            for y in range(36, H, 36):
+                p.drawLine(12, y, W - 12, y)
+            p.setPen(QPen(with_alpha(C.PRI, 0.14), 1.0, Qt.PenStyle.DotLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            cx, cy = W / 2.0, H * 0.44
+            for rr in (min(W, H) * 0.24, min(W, H) * 0.36, min(W, H) * 0.46):
+                p.drawEllipse(QPointF(cx, cy), rr, rr)
+        g = QRadialGradient(W / 2, H * 0.44, max(W, H) * 0.55)
+        g.setColorAt(0.0, with_alpha(C.PRI, 0.16))
+        g.setColorAt(0.6, with_alpha(C.PRI, 0.04))
+        g.setColorAt(1.0, with_alpha(C.PRI, 0.0))
+        p.setBrush(QBrush(g))
+        p.drawPolygon(shape)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(blend(C.PRI, 0.20), 1))
-        p.drawPolygon(chamfer(QRectF(m, m, W - 2 * m, H - 2 * m), cut, ("tl", "tr", "br", "bl")))
-        p.setPen(QPen(blend(C.PRI, 0.9), 1.8))
-        for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
-            x0 = m if sx > 0 else W - m
-            y0 = m if sy > 0 else H - m
-            p.drawLine(QLineF(x0, y0 + sy * (cut + arm), x0, y0 + sy * cut))
-            p.drawLine(QLineF(x0, y0 + sy * cut, x0 + sx * cut, y0))
-        p.setFont(px_font(10, QFont.Weight.DemiBold, spacing=2.2))
-        p.setPen(QPen(blend(C.PRI, 0.55)))
-        p.drawText(QRectF(m + 24, m + 8, 260, 16), Qt.AlignmentFlag.AlignVCenter, "VOICE INTERFACE")
+        p.setPen(QPen(surface(0.13), 1))
+        p.drawPolygon(shape)
         p.end()
         return pm
 
@@ -336,7 +302,7 @@ class HudCanvas(QWidget):
         # starts talking. Same lesson the head's sway taught.
         self._core_phase += min(0.10, max(0.0, dt))
 
-        if self._avatar is not None and self.hud_style == "face":
+        if self._avatar is not None:
             self._avatar.step(dt, amp, speaking=self.speaking,
                               muted=self.muted, state=self.state,
                               v_open=v_open, v_wide=v_wide or 0.0,
@@ -439,7 +405,7 @@ class HudCanvas(QWidget):
         main, acc = self._core_colours()
         amp = self._amp_disp
         live = (self.speaking or amp > 0.04) and not self.muted
-        self._reactor.paint(p, cx, cy, r, main, acc, qcol(C.WHITE), amp, live,
+        self._reactor.paint(p, cx, cy, r, main, acc, qcol("#ffffff"), amp, live,
                             self._assistant_name or "")
 
     def _paint_core_classic(self, p: QPainter, cx: float, cy: float, r: float,
@@ -610,8 +576,9 @@ class HudCanvas(QWidget):
         band_t = 30.0
         band_h = max(60.0, sy - 14.0 - band_t)
 
-        if self._avatar is not None and self.hud_style == "face":
-            r_head = min(fw * 0.355, band_h / (self._avatar.SPAN + 0.08))
+        if self._avatar is not None:
+            # 0.80: room around the head for the halo
+            r_head = 0.80 * min(fw * 0.355, band_h / (self._avatar.SPAN + 0.08))
             head_cy = band_t + (band_h - self._avatar.SPAN * r_head) / 2.0 + r_head
             if self.muted:
                 main = acc = qcol(C.MUTED_C)
@@ -625,6 +592,11 @@ class HudCanvas(QWidget):
                     acc = qcol(C.GREEN)
                 else:
                     acc = qcol(C.PRI)
+            # the glow reaches 1.22 R; keep all of it between the top of the
+            # canvas and the state line
+            ring_r = min(self._avatar.SPAN * r_head * 0.62, (W / 2 - 40) / 1.22,
+                         (head_cy - 34) / 1.22, (sy - 6 - head_cy) / 1.22)
+            self._paint_halo(p, cx, head_cy, ring_r, acc)
             self._avatar.paint(p, cx, head_cy, r_head, main, acc, qcol(C.BG))
         elif self._reactor is not None:
             ext = Reactor3D.TOP + Reactor3D.BOTTOM
@@ -635,53 +607,114 @@ class HudCanvas(QWidget):
             r = min(W * 0.46, band_h / 2.0)
             self._paint_core_classic(p, cx, band_t + band_h / 2.0, r, W, band_h)
 
-        # state line: spaced capitals between two fading rules that pulse
+        # state line
         if self.muted:
-            txt, col = "MUTED", qcol(C.MUTED_C)
+            txt, col = "Muted", qcol(C.MUTED_C)
         elif self.speaking:
-            txt, col = "SPEAKING", qcol(C.ACC)
+            txt, col = "Speaking", qcol(C.ACC)
         elif self.state in ("THINKING", "PROCESSING"):
-            txt, col = self.state, qcol(C.ACC2)
+            txt, col = f"{nice(self.state)}…", qcol(C.ACC2)
         elif self.state == "LISTENING":
-            txt, col = "LISTENING", qcol(C.GREEN)
+            txt, col = "Listening", qcol(C.GREEN)
         else:
-            txt, col = str(self.state), qcol(C.PRI)
-        p.setFont(px_font(13, QFont.Weight.DemiBold, spacing=5))
-        tw = p.fontMetrics().horizontalAdvance(txt)
-        p.setPen(QPen(col))
+            txt, col = nice(str(self.state)), qcol(C.PRI)
+        p.setFont(px_font(15, QFont.Weight.Medium))
+        p.setPen(QPen(qcol(C.TEXT_MED)))
         p.drawText(QRectF(0, sy, W, 22), Qt.AlignmentFlag.AlignCenter, txt)
-        pulse = 0.85 if (self._blink or self.speaking or self.muted) else 0.40
-        rule = min(110.0, W * 0.12)
-        for sgn in (-1, 1):
-            x0 = cx + sgn * (tw / 2 + 14)
-            lg = QLinearGradient(x0, 0, x0 + sgn * rule, 0)
-            lg.setColorAt(0.0, with_alpha(col, pulse))
-            lg.setColorAt(1.0, with_alpha(col, 0.0))
-            p.setPen(QPen(QBrush(lg), 1))
-            p.drawLine(QLineF(x0, sy + 11, x0 + sgn * rule, sy + 11))
 
         # waveform — the real audio level (the mic while listening, the voice
-        # while speaking), mirrored below its baseline like a reflection
-        wy = sy + 50
-        N = 48
-        span = min(W * 0.60, 420.0)
+        # while speaking): round-ended bars about one centre line
+        wy = sy + 46
+        N = 40
+        span = min(W * 0.42, 280.0)
         bw = span / N
         amp = self._amp_disp
         mid = (N - 1) / 2.0
         wx0 = cx - span / 2
+        p.setPen(Qt.PenStyle.NoPen)
         for i in range(N):
+            env = (1.0 - abs(i - mid) / (mid + 1)) ** 0.8    # centre-weighted hump
             if self.muted:
-                hgt, c = 1.5, qcol(C.MUTED_C)
+                hgt, c = 3.0, with_alpha(C.MUTED_C, 0.6)
             else:
-                env = (1.0 - abs(i - mid) / mid) ** 0.7      # centre-weighted hump
                 shimmer = 0.55 + 0.45 * math.sin(self._tick * 0.18 + i * 0.7)
-                idle = 2.0 + 1.5 * math.sin(self._tick * 0.09 + i * 0.6)
-                hgt = max(1.5, min(24.0, idle + amp * 22.0 * env * shimmer))
-                c = (blend(col, 0.35 + 0.65 * env) if amp > 0.05
-                     else blend(C.PRI, 0.28 + 0.2 * env))
-            x = wx0 + i * bw
-            w = max(1.5, bw - 2.0)
-            p.fillRect(QRectF(x, wy - hgt, w, hgt), c)
-            p.fillRect(QRectF(x, wy + 1.5, w, hgt * 0.45), blend(c, 0.30))
+                hgt = max(3.0, min(34.0, 3.0 + amp * 34.0 * env * shimmer))
+                c = with_alpha(col, 0.35 + 0.65 * env) if amp > 0.05 else surface(0.28)
+            w = max(2.0, bw - 3.5)
+            p.setBrush(QBrush(c))
+            p.drawRoundedRect(QRectF(wx0 + i * bw, wy - hgt / 2, w, hgt), w / 2, w / 2)
 
         p.end()   # end deterministically so the backing store never flushes an active painter
+
+    # ── halo ─────────────────────────────────────────────────────────────────
+    # A soft ring of light behind the head. It carries two things: the state,
+    # in its leading colour, and the live audio level, in how bright and how
+    # wide it glows. It turns at a rate the state sets and stops when muted.
+
+    def _ring_speed(self) -> float:
+        if self.muted:
+            return 0.0
+        if self.speaking:
+            return 2.2
+        if self.state in ("THINKING", "PROCESSING"):
+            return 3.4
+        return 1.0
+
+    def _paint_halo(self, p: QPainter, cx: float, cy: float, R: float, col: QColor) -> None:
+        if R < 40:
+            return
+        now = time.time()
+        dt = min(0.2, now - getattr(self, "_ring_t", now))
+        self._ring_t = now
+        self._ring_phase = (getattr(self, "_ring_phase", 0.0)
+                            + 16.0 * dt * self._ring_speed()) % 360.0
+        amp = max(0.0, min(1.0, self._amp_disp))
+        p.save()
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        # The glow is a cached picture — nineteen wide gradient strokes cost
+        # 40 ms, far too much per frame — turned and brightened when drawn. A
+        # blur has no edges, so the picture is kept at half size.
+        glow = self._halo_glow(R, col)
+        side = R * 2.5
+        p.translate(cx, cy)
+        p.rotate(-self._ring_phase)
+        p.setOpacity(min(1.0, 0.62 + 0.38 * amp))
+        p.drawPixmap(QRectF(-side / 2, -side / 2, side, side), glow, QRectF(glow.rect()))
+        # the bright line itself stays sharp, so it is drawn live
+        p.setOpacity(1.0)
+        g = QConicalGradient(0, 0, 0)
+        for at, c in self._halo_stops(col):
+            g.setColorAt(at, with_alpha(c, min(1.0, 0.70 + 0.3 * amp)))
+        p.setPen(QPen(QBrush(g), max(1.5, R * 0.009 * (1.0 + 0.8 * amp))))
+        p.drawEllipse(QPointF(0, 0), R, R)
+        p.restore()
+
+    def _halo_stops(self, col: QColor):
+        tones = ((C.MUTED_C, C.MUTED_C, C.MUTED_C) if self.muted
+                 else (C.PRI, "#bf5af2", "#64d2ff"))
+        return ((0.0, col), (0.30, tones[0]), (0.55, tones[1]), (0.80, tones[2]), (1.0, col))
+
+    def _halo_glow(self, R: float, col: QColor) -> QPixmap:
+        """The blurred ring, cached per size and colour (a few states' worth)."""
+        key = (int(R), col.name(), C.PRI, self.muted)
+        cache = self.__dict__.setdefault("_halo_cache", {})
+        if key not in cache:
+            if len(cache) > 8:
+                cache.clear()
+            r = R / 2
+            side = max(8, int(r * 2.5))
+            pm = QPixmap(side, side)
+            pm.fill(Qt.GlobalColor.transparent)
+            q = QPainter(pm)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            q.setBrush(Qt.BrushStyle.NoBrush)
+            c = side / 2
+            for k in range(17):
+                g = QConicalGradient(c, c, 0)
+                for at, tone in self._halo_stops(col):
+                    g.setColorAt(at, with_alpha(tone, 0.016 + 0.0025 * k))
+                q.setPen(QPen(QBrush(g), r * 0.40 * (1 - k / 18)))
+                q.drawEllipse(QPointF(c, c), r, r)
+            q.end()
+            cache[key] = pm
+        return cache[key]

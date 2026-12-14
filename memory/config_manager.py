@@ -188,7 +188,7 @@ def save_push_to_talk_enabled(enabled: bool) -> None:
     _save_flag("push_to_talk_enabled", enabled)
 
 
-HUD_STYLES = ("face", "core")
+HUD_STYLES = ("face", "holo", "core")   # animated head, hologram head, reactor core
 
 
 def get_hud_style() -> str:
@@ -206,6 +206,17 @@ def get_hud_style() -> str:
 def save_hud_style(style: str) -> None:
     s = str(style or "").strip().lower()
     _save_flag("hud_style", s if s in HUD_STYLES else "face")
+
+
+def get_appearance() -> str:
+    """"dark" (the default), "light", or "auto" to follow the system."""
+    v = str(load_api_keys().get("appearance", "dark")).strip().lower()
+    return v if v in ("dark", "light", "auto") else "dark"
+
+
+def save_appearance(name: str) -> None:
+    n = str(name or "").strip().lower()
+    _save_flag("appearance", n if n in ("dark", "light", "minority", "auto") else "dark")
 
 
 def get_ui_scale() -> float:
@@ -666,3 +677,75 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
 
     data["providers"] = block
     _write_config(data)
+
+
+def apply_groq_preset(api_key: str, tts_id: str = "") -> dict:
+    """Configure tout le pipeline + sidecar + coding sur Groq en un seul appel."""
+    key = (api_key or "").strip()
+    if not key:
+        raise ValueError("Clé API Groq manquante.")
+    current_pipe = get_pipeline()
+    chosen_tts = (tts_id or current_pipe.get("tts") or "piper").strip()
+    groq_url = "https://api.groq.com/openai/v1"
+    pipeline = {
+        "stt": "whisper@groq",
+        "llm": "openai_compat@groq",
+        "tts": chosen_tts,
+    }
+    creds = {
+        "whisper@groq": {
+            "backend": "api",
+            "model": "whisper-large-v3-turbo",
+            "base_url": groq_url,
+            "api_key": key,
+        },
+        "openai_compat@groq": {
+            "base_url": groq_url,
+            "model": "llama-3.3-70b-versatile",
+            "api_key": key,
+        },
+    }
+    save_providers(
+        mode=PROVIDER_MODE_PIPELINE,
+        pipeline=pipeline,
+        creds=creds,
+        sidecar="openai_compat@groq",
+        sidecar_first=True,
+        coding="openai_compat@groq",
+    )
+    return {"mode": PROVIDER_MODE_PIPELINE, "pipeline": pipeline}
+
+
+def apply_claude_preset(
+    api_key: str,
+    model: str = "claude-sonnet-4-5",
+    voice_mode: str = PROVIDER_MODE_GEMINI,
+) -> dict:
+    """Configure Claude (Anthropic) pour le raisonnement/actions/code en gardant Gemini Live pour la voix."""
+    key = (api_key or "").strip()
+    if not key:
+        raise ValueError("Clé API Claude (Anthropic) manquante.")
+    chosen_model = (model or "claude-sonnet-4-5").strip()
+    target_mode = voice_mode if voice_mode in (PROVIDER_MODE_GEMINI, PROVIDER_MODE_PIPELINE) else PROVIDER_MODE_GEMINI
+    current_pipe = get_pipeline()
+    pipeline = {
+        "stt": (current_pipe.get("stt") or "whisper@local").strip(),
+        "llm": "anthropic",
+        "tts": (current_pipe.get("tts") or "piper").strip(),
+    }
+    creds = {
+        "anthropic": {
+            "api_key": key,
+            "model": chosen_model,
+            "effort": "low",
+        },
+    }
+    save_providers(
+        mode=target_mode,
+        pipeline=pipeline,
+        creds=creds,
+        sidecar="anthropic",
+        sidecar_first=True,
+        coding="anthropic",
+    )
+    return {"mode": target_mode, "pipeline": pipeline, "sidecar": "anthropic", "model": chosen_model}

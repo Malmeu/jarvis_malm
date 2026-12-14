@@ -401,6 +401,20 @@ def all_entries_for_ui() -> list[dict]:
     rows.sort(key=lambda r: (r["updated"] or "0000-00-00"), reverse=True)
     return rows
 
+import re as _re
+
+_THING = r"(candidate|candidat|step|etape|phase|question|quiz|score|session|seance|exercise|exercice|sim|simulation)"
+_RUNNING_STATE = _re.compile(
+    rf"^(current|active|ongoing)_{_THING}|(^|_){_THING}_(name|step|score|index|number|status|state|active|tracking)"
+    rf"|_(active|in_progress|en_cours)$")
+
+
+def is_running_state(key: str) -> bool:
+    """A key that says where something stands now, rather than a lasting fact.
+    Such an entry is wrong by the next day and is read as true forever."""
+    return bool(_RUNNING_STATE.search(str(key or "").strip().lower()))
+
+
 def remember(key: str, value: str, category: str = "notes") -> str:
     valid = {"identity", "preferences", "projects", "relationships", "wishes", "notes"}
     if category not in valid:

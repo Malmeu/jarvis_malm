@@ -273,6 +273,11 @@ class RoutineEngine:
         return text
 
     def in_quiet(self, dt: datetime) -> bool:
+        # A training session is a quiet hour: nothing unprompted speaks. What
+        # the user set for an exact time still does.
+        from core import training
+        if training.active():
+            return True
         q = self.quiet_hours()
         if not q:
             return False

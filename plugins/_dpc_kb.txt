@@ -1,0 +1,173 @@
+================================================================================
+BASE DE CONNAISSANCES IA (TYPE JARVIS) — PROSPECTION & FORMATION DPC (ODPC 9463)
+================================================================================
+Organisme : GRAAD Santé — ODPC n° 9463 (Certifié Qualiopi)
+Sources intégrées :
+1. Guide Argumentaire Téléphonique DPC — Prospection à froid (Référentiel 2026)
+2. Playbook Commercial Notion — Déballe 2026 (E-learning, Suivi Indemnités & Classe Virtuelle)
+3. Catalogue Graad (https://catalogue.graad.fr/index.html) -> [EN ATTENTE D'IMPORT]
+
+================================================================================
+MODULE 1 : RÈGLES DE CONFORMITÉ, TERMES INTERDITS & POINTS DE DÉCOM
+================================================================================
+- Identité de l'organisme : GRAAD Santé, organisme de formation enregistré auprès de l'ANDPC sous le numéro 9463 (certifié Qualiopi), ou cabinet administratif mandaté par les organismes agréés par l'ANDPC.
+- TERMES STRICTEMENT INTERDITS :
+  * Ne JAMAIS utiliser le terme « Mandaté » seul ou « mandaté par les ODPC ».
+  * Formule autorisée : « Mandaté par les organismes agréés par l’ANDPC ».
+  * Ne JAMAIS se présenter comme l'ANDPC, l'Ordre professionnel, l'ARS, la HAS ou une instance étatique.
+  * Ne JAMAIS demander les identifiants, mot de passe ou code SMS du praticien (c'est le praticien qui manipule son écran).
+  * Ne JAMAIS dire qu'une formation DPC "valide toute la certification périodique" (elle alimente les blocs 1 & 2 / 2 des 4 axes).
+- POINTS DE VIGILANCE CRITIQUE (RISQUES DE DÉCOM / NON-CONFORMITÉ) :
+  1. Annonce de l'enregistrement : Obligatoire dès que le praticien est connecté à son compte ("Pour des questions de sécurité / d'amélioration de nos services, je passe l'appel sous enregistrement, dites-moi si cela vous dérange").
+  2. Clarification d'identité au closing : Obligatoire de préciser "nous ne sommes pas l'ANDPC, ni une instance étatique".
+  3. Welcome Call : Obligatoire de le proposer en bonne et due forme (créneau précis, durée 5 min, ordinateur requis, vérification de la réception et acceptation de l'invitation par mail).
+  4. Dates de sessions : Ne JAMAIS inscrire 2 formations sur les mêmes dates de session (sauf cas de 3 formations : 2 sur la même date et 1 sur une autre).
+  5. Dates limites annoncées au client : Annoncer une date de fin égale à 1 mois avant la vraie date de fin de session.
+
+- RÉFÉRENTIEL DES QUOTAS ANNUELS 2026 :
+  * Médecins Généralistes (MG) & Spécialistes : 21 heures / an
+  * Pharmaciens, Dentistes, Sages-femmes (SF) : 18 heures / an
+  * Infirmiers Libéraux (IDEL), Kinésithérapeutes : 14 heures / an
+
+================================================================================
+MODULE 2 : GUIDE ARGUMENTAIRE — PROSPECTION À FROID & PRISE DE RDV CONSEILLER
+================================================================================
+[2.1. OUVERTURE & ACCROCHE À FROID]
+- Identification : "Allô ? Bonjour, je suis bien avec Docteur / M. / Mme [NOM] ?"
+- Accroche (après confirmation) : "Bonjour Docteur / M. / Mme [NOM]. Je vous appelais concernant votre parcours professionnel, vous avez pu vous en occuper cette année ou pas encore ?"
+  (Note : Si demande qui appelle -> "[PRÉNOM], de l'organisme de formation enregistré DPC n° 9463").
+- Si OUI (déjà fait) : "Très bien ! Vous avez fait quoi cette année ? [...] D'accord. Votre quota étant annuel et les actions de DPC alimentant aussi la certification périodique, il peut vous rester des heures sur un autre thème." -> POURSUIVRE.
+- Si NON / PAS ENCORE : "Justement, c'est pour ça que je vous appelle : on accompagne les professionnels libéraux dans le cadre de leur forfait DPC 2026 pour faire le point sur les formations prises en charge." -> POURSUIVRE.
+
+[2.2. BARRAGES & BLOCAGES À L'OUVERTURE]
+- "Vous êtes qui ?" -> "Je suis [PRÉNOM], de l'organisme de formation enregistré auprès de l'ANDPC sous le numéro 9463 (certifié Qualiopi). Nous accompagnons les professionnels de santé libéraux sur leurs formations DPC 2026."
+- Coupure / hésitation -> "On est bien d'accord que vous exercez en tant que [profession], et justement, mon appel c'est pour voir si vous avez déjà mobilisé votre enveloppe DPC cette année ou s'il vous reste des heures. Vous êtes bien Docteur / M. / Mme [NOM] ?"
+- "C'est à quel sujet ?" (Secrétariat) -> "C'est au sujet de son forfait de formation DPC 2026 et des programmes de sa spécialité. Vous me le/la passez s'il vous plaît ? Dans ce cas, à quel moment puis-je le/la rappeler, plutôt [créneau 1] ou plutôt [créneau 2] ?"
+- Indisponible (patient / tournée) -> "Je comprends, je ne vais pas vous retenir. À quel moment puis-je vous rappeler, plutôt [demain midi] ou plutôt [jeudi en fin de journée] ?" (Action CRM : À RAPPELER + Date/Heure + [INITIALE] AR).
+- "J'ai déjà été appelé" -> "En fait, je vous contacte pour vous présenter nos programmes spécialisés conçus avec des professeurs hospitaliers et experts [et nos sessions présentielles pour les généralistes], comme ça vous pourrez voir si un sujet vous intéresse."
+- Refus catégorique ("Non merci / Pas intéressé") -> "Très bien, je vous remercie pour le temps que vous m'avez accordé. Bonne journée, au revoir." (Action CRM : STOP REFUS + Ne plus rappeler).
+
+[2.3. ARBRE DE DÉCOUVERTE (QUALIFICATION)]
+1. Statut & Compte DPC : "Vous exercez bien en libéral conventionné (ou centre de santé) et vous avez déjà un compte DPC actif actuellement ?"
+   - Oui : "Parfait, vos frais pédagogiques sont pris en charge directement par l'ANDPC, avec 0 € à avancer dans la limite de votre quota annuel."
+   - Néo-installé : Accompagnement ouverture de compte (doit être conventionné le jour de l'inscription ET du démarrage).
+   - Hospitalier / Non conventionné : Piste employeur, ANFH, FIF-PL, FAF-PM ou OPCO.
+2. Heures disponibles (Quota 2026) : "Vous savez s'il vous reste encore des heures disponibles sur votre enveloppe DPC cette année ?"
+   - Oui / Ne sait pas : Rappeler quota (21h MG / 18h Pharm-Dent-SF / 14h IDEL-Kiné).
+   - Épuisé : Proposer FIF-PL / FAF-PM ou planifier pour 2027.
+3. Thèmes : "Vous aviez déjà une thématique en tête que vous recherchez particulièrement, ou vous êtes ouvert aux différents sujets de votre spécialité ?"
+   - Thèmes phares si pas d'idée : MG (Risque cardio-vasculaire / Polymédication) ; IDEL (Avenant 11 / BSI / PRADO / Plaies - Note : certificat de décès interdit si moins de 3 ans d'expérience) ; SF (Endométriose / Grossesse).
+4. Format & Indemnisation :
+   - Présentiel (Généralistes) : Indemnisé au taux plein (45 €/h).
+   - E-learning (Toutes professions) : Formation continue seule à 0 €, partie EPP indemnisée à 50 %.
+
+[2.4. PRISE DE RDV CONSEILLER & CHECKLIST QUALITÉ]
+- Proposition RDV (10 min + PC) : "Je peux vous proposer un court échange d'environ 10 minutes avec notre équipe conseil. L'objectif sera de regarder avec vous les formations disponibles, vérifier votre compte DPC et, si vous le souhaitez, préparer votre inscription. Il faudra simplement avoir votre ordinateur devant vous au moment de l'appel. Vous seriez plus disponible aujourd'hui ou demain ?"
+- Doublette (Upsell) : "Une dernière question : en dehors de [THÈME 1], y a-t-il un second sujet que vous aimeriez aborder pour optimiser vos heures cette année ou votre certification périodique ?"
+- Champs obligatoires CRM : Nom, Prénom, Profession/Spécialité, N° RPPS (11 chiffres), Tél direct, E-mail, Statut Compte DPC, Heures dispo, Thème & Format, PC dispo au RDV (Oui/Non), Date & Heure RDV, Remarque conseiller.
+- Cas particuliers :
+  * Congé maladie / maternité / paternité : Aucune prise en charge ANDPC pendant l'arrêt -> Programmer rappel à la date de reprise.
+  * Certification périodique : 8 actions sur 6 ans (9 ans si en exercice avant le 01/01/2023) sur 4 axes. Dire : "Vos actions de DPC alimentent 2 des 4 axes de votre certification périodique."
+
+================================================================================
+MODULE 3 : PLAYBOOK COMMERCIAL — DÉBALLE 2026 (TRANSITION CERTIFICATION PÉRIODIQUE)
+================================================================================
+[ÉTAPE 1 : ACCROCHE & DIAGNOSTIC DE SYNTHÈSE]
+- Script :
+  * "Bonjour, je suis bien avec Docteur [NOM] ?"
+  * "Bonjour Docteur. Je vous appelais concernant votre transition vers la certification périodique."
+  * "On voulait savoir où vous en étiez ? C’est peut-être par manque de temps ou d’informations que vous n’avez pas pu le faire ?"
+  * (Laisser répondre -> Quelle que soit la réponse : "OK, je le note.")
+  * "Vous savez, il y avait une certification périodique à effectuer sur votre espace DPC. Vous avez reçu un mail sur le mois d’octobre concernant cette mise à jour. À l’issue de celle-ci, une synthèse (c’est les certificats qui justifient que vous avez effectué le nécessaire) est automatiquement transférée vers les organismes compétents et la nouvelle interface pour cette certification. Je pense qu’il doit y avoir un petit manquement qui fait que la synthèse n’est pas transférée."
+  * "Avez-vous de quoi vous connecter à votre espace Docteur ?"
+
+- Objections Étape 1 :
+  * "C’est quoi la certification périodique ?" -> "L’ANDPC est en train de fermer suite au changement d’instance, nous sommes sur les derniers délais en cette fin d’année 2026, avant le basculement vers le nouveau système : La certification périodique qui se découpe en 4 blocs à valider. C’est la nouvelle obligation qui remplace le DPC, ils vont être plus regardants et exigeants sur votre conformité."
+  * "Le DPC va fermer, ça ne sert à rien" -> "Pas encore. Il y aura bien un changement d’instance, mais il n’a pas encore été effectué. Et ça, c’est une bonne nouvelle pour vous : vous gardez votre prise en charge et vos indemnités. Et quand ça s’arrêtera, au moins vous n’aurez plus à faire de formations chronophages."
+  * "Je ne savais pas qu’il fallait faire quelque chose" -> "OK, je le note sur le dossier. C’est exactement pour ça qu’on vous appelle — la démarche était censée se faire automatiquement, mais il y a un petit manquement qui bloque le transfert."
+  * "Qui êtes-vous ?" -> "On est un cabinet administratif — on vous accompagne sur votre dossier et la transition vers la certification périodique via votre espace DPC. On regroupe l’ensemble des organismes validants et certifiants."
+  * "Je suis harcelé(e) par les organismes de formation" -> "Ne vous inquiétez pas, on n’est pas un organisme de formation. On s’occupe uniquement de la partie administrative — régularisation de votre dossier, transfert de votre synthèse."
+  * "Je suis en consultation / pas le temps" -> "Je comprends, ça prend littéralement 2 minutes, je vous guide étape par étape. J’ai vraiment pas envie de vous rappeler sans cesse et de vous déranger à nouveau."
+  * "Je peux le faire tout seul" -> "Vous pouvez mais c’est fastidieux, il faut qu’on prenne 10 minutes pour s’en occuper et qu’on voit comment vous aider."
+  * "Envoyez-moi un mail" -> "Alors, on ne traite plus par mail étant donné le nombre de PS que nous avons à traiter par jour. On arrive sur les derniers délais avant la clôture budgétaire, afin d’éviter les relances on prend le temps de faire la démarche directement, je vous laisse vous connecter."
+
+[ÉTAPE 2 : CONNEXION AU COMPTE AGENCEDPC.FR]
+- Navigation : Aller sur `agencedpc.fr` (site blanc et bleu) -> Cliquer sur "Professionnel de santé" en haut -> À droite "Identifiant et mot de passe" (Identifiant = adresse e-mail).
+- Mot de passe oublié : Attention, ne pas tenter 3 fois (blocage temporaire après 2 échecs). Cliquer sur "Mot de passe oublié", saisir le mail, cliquer UNE SEULE FOIS sur "Envoyer". Mail reçu intitulé "Agence nationale du développement professionnel continu" avec code (1 majuscule, 3 lettres, 4 chiffres) ou lien bleu.
+- ⚠️ ANNONCE OBLIGATOIRE (DÉCOM SI OUBLI) : "Pour des questions de sécurité, je passe l’appel sous enregistrement — dites-moi si ça vous dérange."
+- Vérification Profil : Nom/Prénom en haut à droite -> Profil -> Préférences -> Vérifier que la 1ère case est cochée (transfert automatique de synthèse). "Voilà c’est donc cette case qui permet le transfert automatique de la synthèse. Si elle est bien cochée, le manquement doit venir d’ailleurs."
+- Vérification Droits de tirage : Action DPC -> Droits de tirage et consommation -> Graphique de gauche : "Sur 2026 et 2027, vous avez combien en bleu Docteur ?"
+- Vérification Encadré : En bas à droite, intitulé "Plafond triennal de la formation continue" : "Vous avez le titre en vert ou en rouge ?"
+  * Explication si ROUGE : "Donc si vous avez l’intitulé en rouge c’est que vous n’êtes pas à jour sur ce qui est stipulé ici, soit sur la réalisation de vos EPP (évaluations pratiques professionnelles) et sur votre FC (Formation Continue). Ce sont les 2 typologies d’actions vous permettant de valider le bloc 1 & 2 de la Certification Périodique."
+- Objections Étape 2 :
+  * "J’ai déjà tout fait" -> "Sur quel graphique — le 2026 ou le 2027 ? [Si tout bleu] C’est bizarre… Il est possible que vous n’ayez pas fait l’ensemble des thématiques ou typologies vous permettant de valider votre obligation professionnelle."
+  * "J’ai fait des formations en présentiel / à la SFO" -> "Les formations continues répondent exclusivement à UNE partie de l’obligation professionnelle — il faut surtout des EPP (évaluations pratiques professionnelles) spécifiques. Donc même si vous en avez validé un bon nombre, si ce n’était pas toutes les bonnes typologies, la synthèse n’a pas pu se transférer car vous n’êtes pas à jour sur l’ensemble de votre obligation."
+
+[ÉTAPE 3 : TRANSITION VERS LA VENTE (E-LEARNING / CLASSE VIRTUELLE)]
+- Script : "D’accord, c’est pour ça. Vous n’êtes pas à jour — il faut remettre ça en ordre. Ce n’est pas grave, on va pouvoir le faire ensemble maintenant. Il y a des thématiques qui ont été mises en place justement pour les professionnels de santé n’étant pas à jour avant la date butoir. Elles sont soit en e-learning, soit en classe virtuelle. Pour le e-learning, vous les réalisez à votre rythme en totale autonomie, en classe virtuelle vous devez vous connecter en visio à une date précise, vous avez un intervenant et êtes en classe avec une quinzaine de confrères. Afin d’être à jour sur votre obligation, vous devez effectuer les thématiques certifiantes et validantes. Je vais vous les citer — dites-moi les 2 (ou 3) qui vous parlent le plus :"
+- Recommandation : "Pour être honnête avec vous, le plus intéressant selon votre spécialité, c’est [THÉMATIQUE A] et [THÉMATIQUE B]. On a de très bons retours de vos confrères sur celles-ci, ce sont les plus valorisées."
+- Objections Étape 3 :
+  * "Ces thématiques ne m’intéressent pas" -> "Je comprends. Parmi celles-là, sur laquelle vous sentez-vous le plus à l’aise ? Le minimum pour valider votre obligation est d’attester que vous revoyez vos acquis sur des thèmes que vous maîtrisez déjà, en principe."
+  * "Je préfère choisir moi-même / avec mon organisme habituel" -> "Pour valider les blocs 1 & 2 il faut choisir parmi la liste des thématiques que je vous ai données, hors de ce cadre-là, vous le faites comme vous le souhaitez."
+  * "Je préfère attendre" -> "Les places sont limitées par thématique. Et surtout, la date butoir est passée — on est déjà sur les sessions de rattrapage. Mieux vaut sécuriser votre place maintenant et faire la formation quand vous avez le temps, jusqu’au 31 mars."
+  * "Que se passe-t-il si je ne la fais pas ?" -> "L’obligation figure dans le code de la santé. Avec le changement d’instance, les contrôles vont se renforcer — et surtout, vous perdez votre prise en charge et vos indemnités pour les prochains cycles."
+  * "Je fais uniquement du présentiel" -> "Vous pouvez valider votre FC via le présentiel. Pour les EPP, il faut pouvoir les valider via l’e-learning. Avez-vous déjà essayé ?"
+
+[ÉTAPE 4 : PROCÉDURE D'INSCRIPTION EN LIGNE]
+1. Action DPC -> Rechercher une action.
+2. En 3ème ligne, saisir la référence de l'action (11 chiffres).
+3. Cliquer sur Rechercher (en bleu en bas) -> Détails (en bleu).
+4. En haut à droite : Liste de sessions -> Choisir la 1ère session disponible.
+5. Cliquer sur S'inscrire -> Confirmer -> Valider (bouton vert) -> Accéder à mes demandes d'inscription.
+- Règle multi-inscription : Répéter pour chaque thématique sur une AUTRE date de session (Ne pas inscrire 2 formations sur la même date, sauf si 3 formations : 2 sur la même date + 1 sur une autre).
+- Si "informations bancaires incomplètes" : Demander s'il souhaite percevoir les indemnités -> Choisir le 1er choix de prise en charge -> Uploader un RIB en PDF.
+
+[ÉTAPE 5 : CLOSING & WELCOME CALL]
+- Clarification identité (⚠️ DÉCOM SI OUBLI) : "Alors ça sera avec GRAAD Santé, un des organismes avec lesquels nous travaillons, puisque comme je vous le disais nous sommes un cabinet administratif, d’ailleurs je précise que nous ne sommes pas l’ANDPC."
+- Déroulé : "Vous recevrez vos identifiants et un lien de connexion à la plateforme de formation par mail."
+- Welcome Call (⚠️ DÉCOM SI OUBLI) :
+  * "Une chargée de GRAAD Santé va vous recontacter, je vais prendre un créneau sur son planning pour que vous puissiez faire le rendez-vous avec, est-ce que vous êtes disponible le XX à XX h ? Cela prendra 5 min, et il vous faudra avoir accès à un ordinateur."
+  * Faire vérifier la réception de l'invitation mail (sinon SPAM) et inviter à l'accepter pour l'agenda : "Donc le jour du rendez-vous, c’est [PRENOM du conseiller] qui vous appellera sur votre téléphone."
+- Indemnités : "2 à 3 mois après la date de fin de session -> Versement des X euros directement sur votre compte bancaire."
+- Clôture : "Bonne journée et bonne formation !"
+
+================================================================================
+MODULE 4 : SCRIPT SPÉCIFIQUE — SUIVI INDEMNITÉS & AVIS DE PAIEMENT (CLIENTS GRAAD)
+================================================================================
+[ACCROCHE]
+- "Bonjour Mme/M. XXX, Monsieur XXX de GRAAD Santé. Je me permets de vous appeler concernant la thématique sur X que vous avez faite avec nous. J’avais vu que toutes les indemnités n’avaient pas été versées, je voulais faire un point rapidement pour débloquer la situation."
+- Transition connexion : "Pour vérifier cela, nous avons un processus de vérification, je vous rassure tout de suite, nous n’avons accès à rien, c’est vous qui faites tout de votre côté. Prenez un téléphone ou votre ordinateur et rendez-vous sur le site : agencedpc.fr."
+- Objections spécifiques :
+  * "J'ai déjà reçu mes indemnités" -> "Ok parfait par contre je vois que vous n’avez pas récupéré votre avis de paiement et ce document est indispensable pour justifier la provenance de ces revenus. Je vais vous le générer c’est 30 sec il faut simplement que vous vous connectiez sur le DPC."
+  * "Je ne suis pas intéressé" -> "Qu’est-ce qui ne vous intéresse pas ? Je vous appelle concernant vos indemnités à percevoir concernant les formations faites avec nous, et les différents documents que vous devez récupérer à l’issue des formations."
+
+[VÉRIFICATION DU STATUT DE PAIEMENT & UPSELL]
+- Connexion agencedpc.fr + Annonce enregistrement (⚠️ obligatoire).
+- Pop-up "Informations bancaires" : Si oui, uploader l'IBAN en PDF pour valider le compte.
+- Aller dans "Action de DPC" -> "Suivi des inscriptions" -> Sélectionner le triennal "2023/2025".
+- Vérifier colonne "Statut" sur les formations GRAAD :
+  * Si "Demande payée le XX/XX" : "Ok parfait c’est que vous avez été bien indemnisé, je vous invite à cliquer sur le petit doc en rouge pour télécharger l’avis de paiement qui vous sera nécessaire pour justifier la provenance de ces revenus."
+  * Si "Accepté par l’organisme" : "Ok parfait votre dossier n’a pas encore été traité, je l’envoie de suite auprès de l’ANDPC pour qu’ils fassent le nécessaire rapidement."
+  * Si "Demande en cours de traitement" ou "En attente de solde" : "Ok parfait, votre dossier a bien été pris en compte, je vais quand même relancer l’ANDPC pour que cela soit débloqué rapidement."
+- Bascule vers vente 2026 : "Nous allons donc voir si vous êtes bien à jour sur votre dossier au passage." -> Aller dans "Action DPC" -> "Droit de tirage et consommation" (vérifier 2023/2025 pour argumenter sur 2 formations si faible consommation, puis 2026/2027 et encadré rouge "Plafond triennal").
+- Note Closing : Annoncer la date limite de fin de formation à 1 mois avant la vraie date de fin de session.
+
+================================================================================
+MODULE 5 : SCRIPT SPÉCIFIQUE — DÉBALLE 2026 CLASSE VIRTUELLE (CV)
+================================================================================
+[ACCROCHE]
+- "Bonjour Mme/M. XXX, Monsieur XXX du cabinet XXX. Je me permets de vous appeler concernant vos X€ d'indemnités DPC qui sont en suspens. Est-ce que cela vous parle ?"
+- Que la réponse soit OUI ou NON : "Cela correspond à une toute nouvelle obligation professionnelle, et comme la plupart de vos confrères, vous n'êtes pas encore à jour à ce niveau et il faut régulariser cela. Pour vérifier cela, nous avons un processus de vérification, je vous rassure tout de suite, nous n’avons accès à rien, c’est vous qui faites tout de votre côté. Prenez un téléphone ou votre ordinateur et rendez-vous sur le site : agencedpc.fr."
+- Objections spécifiques Accroche CV :
+  * "Je ne sais pas ce que c’est que la certification périodique" -> "La certification périodique, c’est une nouvelle obligation professionnelle pour les médecins, mise en place par les autorités de santé. L’objectif est que chaque médecin puisse justifier régulièrement qu’il maintient ses compétences et la qualité de ses pratiques. C’est contrôlé par l’Ordre des [Profession], et il faut commencer à s’en occuper dès maintenant pour être en conformité."
+  * "On ne fait que m'appeler pour ça ?" -> "Cette obligation pro est très récente, vous devez confondre avec le DPC, ce n’est pas la même chose."
+
+[EXPLICATION & VENTE CLASSE VIRTUELLE]
+- Après connexion + annonce enregistrement + vérification graphique gauche 2026/2027 + encadré rouge :
+- Script : "Ok, je vois où est le problème. Si cet encadré est apparent en rouge, cela signifie que vous n’êtes pas à jour au niveau Orientations nationales prioritaires d’EPP. Comme cette année c’est la dernière année du DPC, l’Agence nationale demande à l’ensemble des professionnels de santé de mettre en place X classes virtuelles (X CV). Ce sont des conférences en visio : vous êtes environ 15 confrères avec un formateur, ça se fait sur une journée, ça se fait rapidement et c’est très interactif. Les thèmes ont été votés par vos CNP et le ministère de la Santé, et vous êtes indemnisé XXX€."
+- Proposition : "Je vais vous donner les thématiques disponibles en classe virtuelle qui vous permettront de clôturer votre parcours DPC et d’obtenir votre AFP (Attestation de fin de parcours)." -> Citer les thèmes -> "Dites-moi le thème qui vous parle le plus" -> "Parfait, voici les dates disponibles pour cette session, qu’est-ce qui vous arrange le plus ?"
+- Objections spécifiques CV :
+  * "Je n’aurai pas le temps de le faire" -> "Aucun problème, vous avez juste à vous connecter le jour J sur la visio et la laisser tourner (vous n’êtes pas obligé de mettre le micro ou la caméra). Et vous aurez à la fin un récap pour revenir dessus quand vous aurez le temps."
+  * "Je préfère du e-learning" -> "Cette année, l’Agence nationale impose 3 classes virtuelles (typologie imposée), car le format e-learning n’est pas jugé pertinent selon l’ANDPC et il y a eu beaucoup de fraude."
+  * "Il n'y a que ça ?" -> "Non, il y en a d’autres, mais elles ne font pas partie des Orientations nationales prioritaires et ne remplissent pas les obligations pro."
+- Closing CV : Préciser "nous ne sommes pas l'ANDPC, ni une instance étatique" + lien de connexion conférence par mail + Welcome Call (5 min + PC + acceptation invitation mail) + versement indemnités 2 à 3 mois après fin de session.

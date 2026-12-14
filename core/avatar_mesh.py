@@ -260,9 +260,15 @@ def _check_landmarks(verts: np.ndarray) -> None:
     assert abs(lips[0]) < 0.5, "lips are not centred"
 
 
-def build_head() -> dict:
-    """Assemble the full head. Called once; `get_head_mesh()` caches the result."""
-    verts, faces = _load_obj(_OBJ)
+def build_head(obj_path: Path = _OBJ, wire_stride: int = _WIRE_STRIDE) -> dict:
+    """Assemble the full head. Called once; `get_head_mesh()` caches the result.
+
+    `obj_path` may be a denser version of the canonical face (the hologram
+    mesh made in Blender), as long as its first 468 vertices are the canonical
+    ones in their original order: the landmark rings index into them, and every
+    rig weight below is computed from positions, so extra vertices are rigged
+    automatically."""
+    verts, faces = _load_obj(obj_path)
     _check_landmarks(verts)
 
     n_face = len(verts)
@@ -315,7 +321,7 @@ def build_head() -> dict:
     lips *= np.clip(verts[:, 2] / 0.40, 0.0, 1.0)
     lips[n_head:] = 0.0
 
-    edges = _unique_edges(faces)[::_WIRE_STRIDE]
+    edges = _unique_edges(faces)[::max(1, int(wire_stride))]
 
     # Neck and head interpenetrate, and a painter's-algorithm sort by triangle
     # depth interleaves them into a torn edge. Grouping fixes it: the neck is
@@ -340,12 +346,27 @@ def build_head() -> dict:
     }
 
 
-_CACHE: dict | None = None
+_CACHE: dict[str, dict] = {}
+
+# The hologram's denser face, made in Blender from the canonical one (see
+# HOLO_OBJ's header). Optional: without it the hologram uses the canonical face.
+HOLO_OBJ = Path(__file__).resolve().parent / "face_model_holo.obj"
 
 
-def get_head_mesh() -> dict:
-    """Process-wide cached mesh — every HudCanvas shares the same arrays."""
-    global _CACHE
-    if _CACHE is None:
-        _CACHE = build_head()
-    return _CACHE
+def get_head_mesh(variant: str = "classic") -> dict:
+    """Process-wide cached mesh — every HudCanvas shares the same arrays.
+
+    `variant` "holo" loads the dense hologram face when it is present and
+    valid, and falls back to the canonical face otherwise."""
+    if variant not in _CACHE:
+        mesh = None
+        if variant == "holo" and HOLO_OBJ.exists():
+            try:
+                mesh = build_head(HOLO_OBJ, wire_stride=4)
+            except Exception as e:                       # noqa: BLE001
+                print(f"[Avatar] hologram mesh unusable ({e}) — using the canonical face")
+        if mesh is None:
+            mesh = _CACHE.get("classic") or build_head()
+            _CACHE["classic"] = mesh
+        _CACHE[variant] = mesh
+    return _CACHE[variant]

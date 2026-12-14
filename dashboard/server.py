@@ -738,6 +738,8 @@ class DashboardServer:
         # Set by serve() when the port could not be taken, so the UI can say
         # why the QR code leads nowhere instead of showing it regardless.
         self._bind_error: str = ""
+        self._port: int = PORT
+        self._secure_port: int = SECURE_PORT
         self._login_html                  = _read("login.html")
         self._app_html                    = _read("app.html")
         self.app                          = self._build_app()
@@ -793,8 +795,8 @@ class DashboardServer:
         """The full URL the QR code carries — always with its scheme, so a
         scanner never has to guess."""
         if self._ssl_enabled():
-            return f"https://{self._ip}:{SECURE_PORT}"
-        return f"http://{self._ip}:{PORT}"
+            return f"https://{self._ip}:{self._secure_port}"
+        return f"http://{self._ip}:{self._port}"
 
     def get_manual_url(self) -> str:
         """What to type into a phone browser by hand.
@@ -804,7 +806,7 @@ class DashboardServer:
         looks exactly like the server being switched off. The redirector speaks
         HTTP, so it answers, and sends the browser on to the secure page.
         """
-        return f"{self._ip}:{PORT}"
+        return f"{self._ip}:{self._port}"
 
     def _aes_key(self, session_key: str) -> bytes:
         if session_key not in self._aes_cache:
@@ -1039,6 +1041,34 @@ class DashboardServer:
                 self._wake_callback()
             return JSONResponse({"ok": True})
 
+        # ── Windows Agent PC real-time audio relay → Mac HUD ─────────────────
+
+        @app.websocket("/ws/agent-audio")
+        async def agent_audio_ws(websocket: WebSocket, agent: str = "Agent"):
+            await websocket.accept()
+            agent_name = (agent or "").strip() or "Agent"
+            try:
+                from plugins import _audio_relay
+                _audio_relay.register_agent(agent_name)
+                print(f"[AudioRelay] Poste Windows connecté : {agent_name}")
+                while True:
+                    msg = await websocket.receive()
+                    if msg.get("type") == "websocket.disconnect":
+                        break
+                    data = msg.get("bytes")
+                    if data:
+                        _audio_relay.push_audio(agent_name, data)
+            except WebSocketDisconnect:
+                pass
+            except Exception as e:
+                print(f"[AudioRelay] Déconnexion {agent_name}: {e}")
+            finally:
+                try:
+                    from plugins import _audio_relay
+                    _audio_relay.unregister_agent(agent_name)
+                except Exception:
+                    pass
+
         # ── Phone mic real-time audio → Gemini Live ──────────────────────────
 
         @app.websocket("/ws/phone-audio")
@@ -1272,40 +1302,43 @@ class DashboardServer:
                   'config/api_keys.json (your phone will ask you to trust the '
                   'certificate once).')
 
+        import socket as _socket
+        base_port = SECURE_PORT if use_ssl else PORT
+        chosen_port = None
+        last_exc = None
+        for candidate in range(base_port, base_port + 11):
+            _probe = _socket.socket()
+            try:
+                _probe.bind(("0.0.0.0", candidate))
+                _probe.close()
+                chosen_port = candidate
+                break
+            except OSError as exc:
+                _probe.close()
+                last_exc = exc
+
+        if chosen_port is None:
+            self._bind_error = (
+                f"ports {base_port}-{base_port + 10} are all in use — "
+                f"close other JARVIS instances and restart "
+                f"({last_exc.__class__.__name__})")
+            print(f"[Dashboard] {self._bind_error}")
+            return
+
+        if use_ssl:
+            self._secure_port = chosen_port
+        else:
+            self._port = chosen_port
+
+        if chosen_port != base_port:
+            print(f"[Dashboard] Port {base_port} occupé — bascule automatique sur le port {chosen_port}.")
+
         cfg = uvicorn.Config(
             self.app, host="0.0.0.0",
-            port=SECURE_PORT if use_ssl else PORT, log_level="warning",
+            port=chosen_port, log_level="warning",
             **({"ssl_keyfile": str(ssl_key), "ssl_certfile": str(ssl_cert)}
                if use_ssl else {}),
         )
-
-        # CAN THIS PORT ACTUALLY BE TAKEN?
-        #
-        # uvicorn raises when the port is busy, and under pythonw.exe there is
-        # no console for that to be seen in — so a second JARVIS, or anything
-        # else already on 8000, produced a dashboard that was silently dead
-        # while the HUD went on showing a QR code pointing at it. The phone
-        # then reports ERR_CONNECTION_REFUSED, which is true and impossible to
-        # act on.
-        #
-        # Asking first costs a millisecond and turns that into a sentence.
-        import socket as _socket
-        # No SO_REUSEADDR. On Windows that option lets a second socket bind a
-        # port another socket already holds — which is exactly the condition
-        # being tested for, so setting it made the probe always succeed.
-        _probe = _socket.socket()
-        try:
-            _probe.bind(("0.0.0.0", SECURE_PORT if use_ssl else PORT))
-        except OSError as exc:
-            _probe.close()
-            self._bind_error = (
-                f"port {SECURE_PORT if use_ssl else PORT} is already in use — "
-                f"another copy of JARVIS is probably running. Close it and "
-                f"restart, or the phone dashboard will stay unreachable "
-                f"({exc.__class__.__name__})")
-            print(f"[Dashboard] {self._bind_error}")
-            return
-        _probe.close()
 
         print(f"[Dashboard] {self.get_url()}")
         print("[Dashboard] Press 'Remote Control' in JARVIS UI to get the QR code.")

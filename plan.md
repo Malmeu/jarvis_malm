@@ -1,0 +1,1 @@
+Plan de formation prêt. 3 parties, 6 questions par candidat pour 2 participants. Fichier plan.md enregistré avec les réponses attendues.

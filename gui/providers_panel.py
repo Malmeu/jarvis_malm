@@ -10,6 +10,7 @@ import platform
 import random
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 from pathlib import Path
@@ -41,7 +42,7 @@ from gui.overlays import (
     _ScrollSafeCombo,
 )
 
-from gui.style import hud_font
+from gui.style import UIButton as QPushButton, UILabel as QLabel, hud_font, nice
 
 
 class ProvidersOverlay(_HudOverlay):
@@ -144,9 +145,9 @@ class ProvidersOverlay(_HudOverlay):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             ProvidersOverlay {{
-                background: rgba(0, 6, 10, 249);
+                background: {C.PANEL};
                 border: 1px solid {C.BORDER_B};
-                border-radius: 8px;
+                border-radius: 16px;
             }}
         """)
         self.setFixedWidth(self._OW)
@@ -155,9 +156,9 @@ class ProvidersOverlay(_HudOverlay):
         outer.setContentsMargins(22, 18, 22, 18)
         outer.setSpacing(10)
 
-        title = QLabel("🔌  ENGINE  &  PROVIDERS")
+        title = QLabel("Engine & Providers")
         title.setFont(hud_font(13, QFont.Weight.Bold))
-        title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        title.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         outer.addWidget(title)
 
         sub = QLabel("Choose what powers the conversation. "
@@ -188,13 +189,42 @@ class ProvidersOverlay(_HudOverlay):
         cards.addWidget(self._card_local)
         outer.addLayout(cards)
 
+        groq_bar = QHBoxLayout()
+        groq_bar.setSpacing(8)
+        groq_btn = QPushButton("⚡  CONFIG GROQ RAPIDE")
+        groq_btn.setFixedHeight(30)
+        groq_btn.setFont(hud_font(8, QFont.Weight.Bold))
+        groq_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        groq_btn.setStyleSheet(f"""
+            QPushButton {{ background: {C.PRI}; color: #fefefe;
+                border: none; border-radius: 8px; padding: 0 10px; }}
+            QPushButton:hover {{ background: {C.PRI_DIM}; }}
+        """)
+        groq_btn.setToolTip("Configure automatiquement Whisper Groq, Llama 3.3 70B Groq et Sidecar avec votre clé API Groq")
+        groq_btn.clicked.connect(self._quick_setup_groq)
+        groq_bar.addWidget(groq_btn, 1)
+
+        claude_btn = QPushButton("🧠  CONFIG CLAUDE RAPIDE")
+        claude_btn.setFixedHeight(30)
+        claude_btn.setFont(hud_font(8, QFont.Weight.Bold))
+        claude_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        claude_btn.setStyleSheet(f"""
+            QPushButton {{ background: {C.PRI}; color: #fefefe;
+                border: none; border-radius: 8px; padding: 0 10px; }}
+            QPushButton:hover {{ background: {C.PRI_DIM}; }}
+        """)
+        claude_btn.setToolTip("Garder Gemini Live pour la voix et utiliser Claude pour le raisonnement, les actions et le code")
+        claude_btn.clicked.connect(self._quick_setup_claude)
+        groq_bar.addWidget(claude_btn, 1)
+        outer.addLayout(groq_bar)
+
         # ── Body ────────────────────────────────────────────────────────────
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setStyleSheet(
             "QScrollArea { background: transparent; }"
-            f"QScrollBar:vertical {{ background: {C.DARK}; width: 9px; "
+            f"QScrollBar:vertical {{ background: {C.DARK}; width: 8px; "
             f"margin: 0; border-radius: 4px; }}"
             f"QScrollBar::handle:vertical {{ background: {C.BORDER_B}; "
             f"border-radius: 4px; min-height: 30px; }}"
@@ -231,14 +261,14 @@ class ProvidersOverlay(_HudOverlay):
         outer.addWidget(self._footer)
 
         row = QHBoxLayout(); row.setSpacing(8)
-        apply_btn = QPushButton("▸  SAVE  &&  APPLY")     # && — a lone & is a Qt shortcut marker
+        apply_btn = QPushButton("Save && Apply")     # && — a lone & is a Qt shortcut marker
         apply_btn.setFixedHeight(34)
         apply_btn.setFont(hud_font(9, QFont.Weight.Bold))
         apply_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         apply_btn.setStyleSheet(f"""
-            QPushButton {{ background: {C.PRI_GHO}; color: {C.PRI};
-                border: 1px solid {C.PRI_DIM}; border-radius: 4px; }}
-            QPushButton:hover {{ background: {C.BORDER}; border-color: {C.PRI}; }}
+            QPushButton {{ background: {C.PRI}; color: #fefefe;
+                border: none; border-radius: 8px; }}
+            QPushButton:hover {{ background: {C.PRI_DIM}; }}
         """)
         apply_btn.clicked.connect(self._apply)
         row.addWidget(apply_btn, 2)
@@ -248,9 +278,9 @@ class ProvidersOverlay(_HudOverlay):
         close.setFont(hud_font(9))
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.TEXT_MED};
-                border: 1px solid {C.BORDER}; border-radius: 4px; }}
-            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
+            QPushButton {{ background: {C.PANEL2}; color: {C.TEXT};
+                border: none; border-radius: 8px; }}
+            QPushButton:hover {{ background: {C.BORDER}; color: {C.WHITE}; }}
         """)
         close.clicked.connect(self.hide)
         row.addWidget(close, 1)
@@ -263,7 +293,7 @@ class ProvidersOverlay(_HudOverlay):
         b.setCheckable(True)
         b.setMinimumHeight(84)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setText(f"{title}\n\n{body}")
+        b.setText(f"{nice(title)}\n\n" + "\n".join(textwrap.wrap(body, 50)))
         b.setFont(hud_font(7))
         b.clicked.connect(lambda _=0, v=value: self._set_mode(v))
         b.setProperty("modeValue", value)
@@ -279,7 +309,7 @@ class ProvidersOverlay(_HudOverlay):
                     background: {C.PRI_GHO if on else 'transparent'};
                     color: {C.TEXT if on else C.TEXT_DIM};
                     border: 1px solid {C.PRI_DIM if on else C.BORDER};
-                    border-radius: 5px;
+                    border-radius: 10px;
                 }}
                 QPushButton:hover {{ border-color: {C.BORDER_B}; }}
             """)
@@ -400,7 +430,7 @@ class ProvidersOverlay(_HudOverlay):
         decisions and eleven controls."""
         w = QWidget()
         w.setStyleSheet(f"background: {C.PANEL}; border: 1px solid {C.BORDER}; "
-                        f"border-radius: 5px;")
+                        f"border-radius: 10px;")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(12, 10, 12, 11)
         lay.setSpacing(5)
@@ -424,7 +454,7 @@ class ProvidersOverlay(_HudOverlay):
         box.setFixedHeight(29)
         box.setStyleSheet(
             f"QComboBox {{ background: {C.DARK}; color: {C.TEXT}; "
-            f"border: 1px solid {C.BORDER}; border-radius: 3px; padding: 3px 9px; }}"
+            f"border: 1px solid {C.BORDER}; border-radius: 7px; padding: 3px 9px; }}"
             f"QComboBox:hover {{ border-color: {C.BORDER_B}; }}"
             f"QComboBox::drop-down {{ border: none; width: 18px; }}"
             f"QComboBox QAbstractItemView {{ background: {C.DARK}; color: {C.TEXT}; "
@@ -438,7 +468,7 @@ class ProvidersOverlay(_HudOverlay):
         w.setFixedHeight(27)
         w.setStyleSheet(
             f"QLineEdit {{ background: {C.DARK}; color: {C.TEXT}; "
-            f"border: 1px solid {C.BORDER}; border-radius: 3px; padding: 2px 9px; }}"
+            f"border: 1px solid {C.BORDER}; border-radius: 7px; padding: 2px 9px; }}"
             f"QLineEdit:focus {{ border-color: {C.PRI_DIM}; }}")
         return w
 
@@ -450,7 +480,7 @@ class ProvidersOverlay(_HudOverlay):
         col = colour or C.TEXT_MED
         b.setStyleSheet(f"""
             QPushButton {{ background: transparent; color: {col};
-                border: 1px solid {C.BORDER}; border-radius: 3px; padding: 0 12px; }}
+                border: 1px solid {C.BORDER}; border-radius: 7px; padding: 0 12px; }}
             QPushButton:hover {{ border-color: {C.BORDER_B}; color: {C.TEXT}; }}
         """)
         b.clicked.connect(slot)
@@ -610,7 +640,7 @@ class ProvidersOverlay(_HudOverlay):
                 "speech over one connection, with the transcript and every tool "
                 "call on the same wire.", 8, C.TEXT_DIM))
             lay.addWidget(self._label(
-                "Pick MY OWN SETUP above to run it on your own machine, or "
+                "Pick My Own Setup above to run it on your own machine, or "
                 "through another company's model.", 7, C.TEXT_DIM))
             self._body_lay.addWidget(w)
 
@@ -620,7 +650,7 @@ class ProvidersOverlay(_HudOverlay):
         self._update_footer()
 
     def _slot_box(self, slot: str, num: str, name: str, what: str) -> QWidget:
-        head = self._label(f"{num}  {name}", 9, C.PRI, bold=True)
+        head = self._label(f"{num}  {name}", 10, C.WHITE, bold=True)
         w, lay = self._box([head, self._label(what, 7, C.TEXT_DIM)])
 
         def fmt(entry, decl):
@@ -827,7 +857,7 @@ class ProvidersOverlay(_HudOverlay):
         QTimer.singleShot(0, self._rebuild_body)
 
     def _sidecar_box_widget(self) -> QWidget:
-        head = self._label("⚡  BACKGROUND REQUESTS", 9, C.PRI, bold=True)
+        head = self._label("⚡  BACKGROUND REQUESTS", 10, C.WHITE, bold=True)
         w, lay = self._box([head])
         lay.addWidget(self._label(
             "Reading a document, looking at your screen, writing code — the "
@@ -882,7 +912,7 @@ class ProvidersOverlay(_HudOverlay):
         whole source file at a time. Whatever is picked is tried FIRST for code,
         with Gemini behind it, so a service having a bad day still produces a
         project instead of nothing."""
-        head = self._label("🛠  CODING", 9, C.PRI, bold=True)
+        head = self._label("🛠  CODING", 10, C.WHITE, bold=True)
         w, lay = self._box([head])
         lay.addWidget(self._label(
             "The model that plans, writes and fixes projects when you ask the "
@@ -1129,6 +1159,87 @@ class ProvidersOverlay(_HudOverlay):
                                                    C.GREEN if good else C.RED))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _quick_setup_groq(self) -> None:
+        from PyQt6.QtWidgets import QInputDialog, QLineEdit
+        from memory.config_manager import apply_groq_preset, get_pipeline, get_sidecar_provider, get_coding_provider
+
+        key, ok = QInputDialog.getText(
+            self,
+            "Configuration Groq complète",
+            "Collez votre clé API Groq (gsk_...) :\n"
+            "(Configure automatiquement STT Whisper Groq + LLM Llama-3.3-70B + Sidecar + Coding)",
+            QLineEdit.EchoMode.Password,
+        )
+        if not ok or not (key or "").strip():
+            return
+        try:
+            apply_groq_preset(key.strip())
+            self._mode = "pipeline"
+            pipe = get_pipeline()
+            self._pipe = {slot: self._normalise(pipe.get(slot, ""), slot) for slot in ("stt", "llm", "tts")}
+            self._sidecar = get_sidecar_provider()
+            self._coding = get_coding_provider()
+            self._sidecar_first = True
+            self._paint_cards()
+            self._rebuild_body()
+            self._footer.setText("⚡ Profil Groq complet appliqué (Whisper Groq + Llama-3.3-70B + Sidecar). Reconnexion...")
+            self.changed.emit()
+        except Exception as e:
+            self._footer.setText(f"Erreur config Groq : {e}")
+
+    def _quick_setup_claude(self) -> None:
+        from importlib.util import find_spec
+        from PyQt6.QtWidgets import QInputDialog, QLineEdit
+        from memory.config_manager import apply_claude_preset, get_pipeline, get_sidecar_provider, get_coding_provider
+
+        models = [
+            "claude-sonnet-4-5",
+            "claude-haiku-4-5",
+            "claude-opus-4-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-opus-5-5",
+            "claude-3-7-sonnet-latest",
+            "claude-3-5-sonnet-latest",
+        ]
+        model, ok_m = QInputDialog.getItem(
+            self,
+            "Choix du modèle Claude",
+            "Voix : Gemini Live conservé.\n"
+            "Sélectionnez (ou saisissez) le modèle Claude pour le raisonnement et les actions :",
+            models,
+            0,
+            True,
+        )
+        if not ok_m or not (model or "").strip():
+            return
+
+        key, ok_k = QInputDialog.getText(
+            self,
+            "Configuration Claude (Voix Gemini + Cerveau Claude)",
+            f"Modèle choisi : {model.strip()}\n"
+            "Collez votre clé API Anthropic (sk-ant-...) :",
+            QLineEdit.EchoMode.Password,
+        )
+        if not ok_k or not (key or "").strip():
+            return
+        try:
+            chosen = model.strip()
+            apply_claude_preset(key.strip(), model=chosen, voice_mode="gemini")
+            self._mode = "gemini"
+            pipe = get_pipeline()
+            self._pipe = {slot: self._normalise(pipe.get(slot, ""), slot) for slot in ("stt", "llm", "tts")}
+            self._sidecar = get_sidecar_provider()
+            self._coding = get_coding_provider()
+            self._sidecar_first = True
+            self._paint_cards()
+            self._rebuild_body()
+            pkg_note = "" if find_spec("anthropic") else " (Cliquez sur INSTALL dans Anthropic si le paquet manque)"
+            self._footer.setText(f"🧠 Voix Gemini Live + Claude ({chosen}) activé pour raisonnement/actions/code.{pkg_note}")
+            self.changed.emit()
+        except Exception as e:
+            self._footer.setText(f"Erreur config Claude : {e}")
 
     def _apply(self) -> None:
         from memory.config_manager import save_providers

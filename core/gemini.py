@@ -872,3 +872,42 @@ def parse_json(raw: str, default=None):
                 continue
             return value
     return default
+
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  Embeddings — for the knowledge base (memory/knowledge.py)
+# ─────────────────────────────────────────────────────────────────────────────
+EMBED_MODEL = "gemini-embedding-001"
+EMBED_DIM = 768            # a third of the model's 3072, at almost no loss in ranking
+_EMBED_BATCH = 50
+
+
+def embed(texts, task: str = "RETRIEVAL_DOCUMENT",
+          timeout_ms: int = 60_000) -> list | None:
+    """One vector per text, or None when embeddings are unavailable (no key,
+    quota, offline). Callers must work without them — the knowledge base falls
+    back to keyword ranking. `task` is RETRIEVAL_DOCUMENT for stored passages
+    and RETRIEVAL_QUERY for the question being asked."""
+    items = [str(t or " ")[:8000] for t in (texts or [])]
+    if not items:
+        return []
+    if _cooling(EMBED_MODEL):
+        return None
+    try:
+        from google.genai import types as gtypes
+        cl = client(timeout_ms=timeout_ms)
+        out: list = []
+        for i in range(0, len(items), _EMBED_BATCH):
+            resp = cl.models.embed_content(
+                model=EMBED_MODEL, contents=items[i:i + _EMBED_BATCH],
+                config=gtypes.EmbedContentConfig(task_type=task,
+                                                 output_dimensionality=EMBED_DIM))
+            out.extend(list(e.values) for e in resp.embeddings)
+        return out if len(out) == len(items) else None
+    except Exception as e:
+        err = str(e)
+        print(f"[Gemini] embeddings unavailable: {err[:160]}")
+        if is_quota_error(err) or is_unavailable_error(err):
+            _cool(EMBED_MODEL)
+        return None

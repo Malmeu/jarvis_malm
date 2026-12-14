@@ -127,6 +127,118 @@ def _clock(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+# ── videos in the user's folders ────────────────────────────────────────────
+# A video named by the user ("the holiday video", "the Python course, episode
+# 3") is looked for in the usual folders of this Mac, or in a folder they name.
+# A folder can also be played as a playlist: each video starts when the one
+# before it ends.
+_HOME = Path.home()
+_SKIP_DIRS = {"Library", "node_modules", ".git", "__pycache__", "Applications"}
+_playlist: list = []
+_pl_index = -1
+
+
+def _video_roots() -> list:
+    names = ("Movies", "Videos", "Vidéos", "Downloads", "Desktop", "Documents")
+    return [(_HOME / n) for n in names if (_HOME / n).is_dir()]
+
+
+def _norm(text: str) -> list:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(text).lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return [w for w in re.findall(r"[a-z0-9]+", t) if len(w) > 1 or w.isdigit()]
+
+
+def _walk(root: Path, depth: int, want_dirs: bool = False):
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return
+    for e in entries:
+        if e.name.startswith(".") or e.name in _SKIP_DIRS:
+            continue
+        try:
+            if e.is_dir():
+                if want_dirs:
+                    yield e
+                if depth > 0:
+                    yield from _walk(e, depth - 1, want_dirs)
+            elif not want_dirs and e.suffix.lower() in _VIDEO_EXTS:
+                yield e
+        except OSError:
+            continue
+
+
+def _videos_in(folder: Path, depth: int = 0) -> list:
+    return sorted(_walk(folder, depth), key=lambda p: [int(t) if t.isdigit() else t
+                                                       for t in re.split(r"(\d+)", p.name.lower())])
+
+
+def _best(query: str, candidates, key=lambda p: p.stem):
+    """The candidate whose name holds the most of the query's words."""
+    words = _norm(query)
+    if not words:
+        return None, 0.0
+    best, score = None, 0.0
+    for c in candidates:
+        name = set(_norm(key(c)))
+        hit = sum(1 for w in words if w in name or any(n.startswith(w) for n in name))
+        sc = hit / len(words)
+        if sc > score or (sc == score and best is not None and len(str(c)) < len(str(best))):
+            best, score = c, sc
+    return best, score
+
+
+def _resolve_folder(text: str):
+    """A folder from a path, a ~ path, or a folder name under the usual places."""
+    raw = str(text or "").strip().strip('"').strip("'")
+    if not raw:
+        return None
+    p = Path(raw).expanduser()
+    if p.is_dir():
+        return p
+    for alias, real in (("films", "Movies"), ("vidéos", "Movies"), ("videos", "Movies"),
+                        ("téléchargements", "Downloads"), ("bureau", "Desktop")):
+        if raw.lower() == alias and (_HOME / real).is_dir():
+            return _HOME / real
+    dirs = [d for r in _video_roots() for d in _walk(r, 3, want_dirs=True)] + _video_roots()
+    d, sc = _best(raw, dirs, key=lambda q: q.name)
+    return d if sc >= 0.99 else None
+
+
+def _find_video(query: str, folder=None):
+    """(path, score) of the video that best matches a name."""
+    pool = (_videos_in(folder, 3) if folder
+            else [v for r in _video_roots() for v in _walk(r, 4)])
+    return _best(query, pool)
+
+
+def _stop_playlist(player) -> None:
+    global _playlist, _pl_index
+    _playlist, _pl_index = [], -1
+    cb = getattr(player, "on_video_ended", None)
+    if callable(cb):
+        cb(None)
+
+
+def _play_index(player, i: int) -> str:
+    global _pl_index
+    _pl_index = i
+    path = _playlist[i]
+    _begin_open()
+    player.show_video(str(path), f"{path.name}  ·  {i + 1}/{len(_playlist)}", muted=True)
+    return f"status=playing file={path.name} item={i + 1}/{len(_playlist)} where=floating window sound=muted"
+
+
+def _advance(player) -> None:
+    """Called on the Qt thread when a playlist video ends."""
+    if _playlist and _pl_index + 1 < len(_playlist):
+        _play_index(player, _pl_index + 1)
+    else:
+        _stop_playlist(player)
+
+
 def _show_local(player, path: Path) -> str:
     """Put a file from this machine on the display: a picture or a video.
 
@@ -212,17 +324,41 @@ def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
                    key=lambda f: (f.get("language_preference") or 0,
                                   f.get("tbr") or 0))
 
+    def not_av1(f):
+        vc = str(f.get("vcodec") or "").lower()
+        return not (vc.startswith("av01") or "av1" in vc)
+
+    def is_h264(f):
+        return str(f.get("vcodec") or "").lower().startswith("avc")
+
     # Combined first — if a video still has one, one player is simpler and
-    # cannot drift. Then picture and sound separately.
-    combined = best([f for f in formats if has(f, "vcodec") and has(f, "acodec")])
+    # cannot drift. Prefer H.264 / non-AV1 so QtMultimedia hardware-decodes it
+    # cleanly on macOS.
+    combined = (
+        best([f for f in formats if has(f, "vcodec") and has(f, "acodec") and is_h264(f)])
+        or best([f for f in formats if has(f, "vcodec") and has(f, "acodec") and not_av1(f)])
+        or best([f for f in formats if has(f, "vcodec") and has(f, "acodec")])
+    )
     if combined:
         return combined["url"], "", info.get("title") or "", ""
 
     # 720p is the ceiling on purpose: the HUD panel is nowhere near 4K, and a
     # smaller stream starts sooner and drifts less.
+    # Prefer H.264 (avc1) over AV1 (av01) because macOS QtMultimedia fails to
+    # hardware-decode AV1 on many Macs ("Failed to get pixel format").
     video = best([f for f in formats
                   if has(f, "vcodec") and not has(f, "acodec")
-                  and f.get("ext") == "mp4" and (f.get("height") or 0) <= 720])
+                  and f.get("ext") == "mp4" and (f.get("height") or 0) <= 720
+                  and is_h264(f)])
+    if not video:
+        video = best([f for f in formats
+                      if has(f, "vcodec") and not has(f, "acodec")
+                      and f.get("ext") == "mp4" and (f.get("height") or 0) <= 720
+                      and not_av1(f)])
+    if not video:
+        video = best([f for f in formats
+                      if has(f, "vcodec") and not has(f, "acodec")
+                      and not_av1(f)])
     if not video:
         video = best([f for f in formats
                       if has(f, "vcodec") and not has(f, "acodec")])
@@ -255,8 +391,50 @@ def video_player(parameters: dict = None, response=None, player=None,
     if player is None:
         return "There is no display to play a video on."
 
+    # ---- folders: list, play a folder, next / previous ---------------------
+    if action in ("list", "list_folder"):
+        folder = _resolve_folder(params.get("folder") or source) if (params.get("folder") or source) else None
+        if (params.get("folder") or source) and folder is None:
+            return outcome.failed("video_player", "no such folder", asked=params.get("folder") or source)
+        vids = (_videos_in(folder, 2) if folder
+                else [v for r in _video_roots() for v in _walk(r, 3)])
+        if not vids:
+            return f"No videos in {folder or 'the usual folders'}."
+        where_ = str(folder).replace(str(_HOME), "~") if folder else "Movies/Downloads/Desktop/Documents"
+        names = "\n".join(f"- {v.name}" for v in vids[:40])
+        more = f"\n…and {len(vids) - 40} more." if len(vids) > 40 else ""
+        return f"{len(vids)} video(s) in {where_}:\n{names}{more}"
+
+    if action in ("play_folder", "playlist"):
+        global _playlist
+        folder = _resolve_folder(params.get("folder") or source)
+        if folder is None:
+            return outcome.failed("video_player", "that folder was not found - give its name or path",
+                                  asked=params.get("folder") or source)
+        vids = _videos_in(folder, 2)
+        if not vids:
+            return outcome.failed("video_player", "no videos in that folder", folder=folder.name)
+        _playlist = vids
+        player.on_video_ended(lambda: _advance(player)) if callable(getattr(player, "on_video_ended", None)) else None
+        start = 0
+        if params.get("source") and params.get("folder"):
+            hit, sc = _best(params["source"], vids)
+            if hit is not None and sc >= 0.5:
+                start = vids.index(hit)
+        return _play_index(player, start)
+
+    if action in ("next", "previous"):
+        step = 1 if action == "next" else -1
+        if _playlist:
+            j = _pl_index + step
+            if 0 <= j < len(_playlist):
+                return _play_index(player, j)
+            return "That was the " + ("last" if step > 0 else "first") + " video of the folder."
+        return outcome.failed("video_player", "no folder is playing - use action='play_folder'")
+
     # ---- stop -------------------------------------------------------------
     if action in ("stop", "close", "hide"):
+        _stop_playlist(player)
         # Cancel an open that has not finished yet, so a video the user has
         # already changed their mind about never reaches the screen.
         was_opening = not player.video_is_playing()
@@ -341,7 +519,19 @@ def video_player(parameters: dict = None, response=None, player=None,
 
     local = _local_path(source)
     if local:
+        _stop_playlist(player)
         return _show_local(player, Path(local))
+
+    # A name rather than a path: look for it in the user's folders (or the
+    # folder they named). Asked for a file: any good match. Not said: only a
+    # match on every word, so "play the Dune trailer" still reaches YouTube
+    # unless a video by that very name is on this Mac.
+    if not _is_url(source):
+        folder = _resolve_folder(params.get("folder")) if params.get("folder") else None
+        hit, score = _find_video(Path(source).stem if _looks_like_file(source) else source, folder)
+        if hit is not None and (score >= 0.99 or ((wants_file or folder) and score >= 0.5)):
+            _stop_playlist(player)
+            return _show_local(player, hit)
 
     if wants_file or _looks_like_file(source):
         return outcome.failed(
@@ -431,7 +621,10 @@ TOOL = {
         "avatar normally is - and closes it, mutes it or unmutes it. Use it "
         "whenever the user wants to watch or look at something on screen, "
         "whatever words or language they use for it. "
-        "'source' accepts the full path of a file on this computer, a direct "
+        "Videos play in a floating holographic window over the HUD. "
+        "'source' accepts the full path of a file on this computer, the NAME of "
+        "a video on this Mac (searched in Movies, Downloads, Desktop, Documents, "
+        "or in 'folder'), a direct "
         "video URL, a YouTube link, or a description to search YouTube for. "
         "For a file, copy its path exactly from the tool that produced it; if "
         "you do not have the path, find the file with file_controller "
@@ -466,13 +659,22 @@ TOOL = {
                 "description": ("'play' (default; also shows pictures), 'stop' "
                                 "to close it, 'unmute' to turn the sound on, "
                                 "'mute' to silence it, 'forward' / 'back' by "
-                                "seconds, 'seek_to' a position, 'pause', 'resume'."),
+                                "seconds, 'seek_to' a position, 'pause', 'resume', "
+                                "'list' the videos of a folder, 'play_folder' to "
+                                "play a whole folder in order, 'next' / 'previous'."),
                 "enum": ["play", "stop", "mute", "unmute", "forward", "back",
-                         "seek_to", "pause", "resume"],
+                         "seek_to", "pause", "resume", "list", "play_folder",
+                         "next", "previous"],
             },
             "seconds": {
                 "type": "NUMBER",
                 "description": "For forward / back: how many seconds (default 10).",
+            },
+            "folder": {
+                "type": "STRING",
+                "description": ("A folder on this Mac - a path or just its name "
+                                "('Cours Python', '~/Movies/Vacances'). For list / "
+                                "play_folder, or to look for 'source' inside it."),
             },
             "position": {
                 "type": "STRING",

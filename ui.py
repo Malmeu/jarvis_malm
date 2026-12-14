@@ -22,6 +22,11 @@ import psutil
 
 # Before any Qt import: Qt's video backend prints signed stream URLs otherwise.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
+if sys.platform == "darwin":
+    # Qt 6's bundled FFmpeg backend hits SecureTransport TLS -9806 and AV1
+    # failures on macOS; Apple's native AVFoundation backend handles HTTPS
+    # streaming and H.264 hardware decoding cleanly.
+    os.environ.setdefault("QT_MEDIA_BACKEND", "darwin")
 
 from PyQt6.QtWidgets import QApplication
 
@@ -297,6 +302,40 @@ class JarvisUI:
         self._win._review_sig.emit(str(title or ""), str(summary or ""),
                                    list(findings or []), list(unclear or []))
 
+    def show_copilot(self, kind: str, heard: str, suggestion: str) -> None:
+        """Thread-safe: show a prominent floating modal for live call coaching."""
+        self._win._copilot_sig.emit(str(kind or "suggestion"),
+                                    str(heard or "")[:400],
+                                    str(suggestion or "")[:2000])
+
+    def show_knowledge_graph(self, focus_query: str = "") -> None:
+        """Thread-safe: open the interactive Obsidian-style knowledge graph modal."""
+        self._win._kg_sig.emit(str(focus_query or ""))
+
+    def show_network_map(self, data: dict | None = None) -> None:
+        """Thread-safe: display the 3D transparent network map on the HUD in place of JARVIS."""
+        self._win._net_map_sig.emit(data or {})
+
+    def hide_network_map(self) -> None:
+        """Thread-safe: restore JARVIS's face on the HUD."""
+        self._win._net_map_hide_sig.emit()
+
+    def set_immersion(self, enabled: bool) -> None:
+        """Thread-safe: toggle Immersion mode (face left + YouTube & Tech/AI news right)."""
+        self._win._immersion_sig.emit(bool(enabled))
+
+    def immersion_play_youtube(self, url: str, audio_url: str = "", title: str = "") -> None:
+        """Thread-safe: play a YouTube stream in Immersion screen 1."""
+        self._win._immersion_yt_sig.emit(str(url or ""), str(audio_url or ""), str(title or ""))
+
+    def immersion_set_news(self, items: list) -> None:
+        """Thread-safe: populate Tech & AI news in Immersion screen 2."""
+        self._win._immersion_news_sig.emit(list(items or []))
+
+    def set_detached_head(self, detached: bool) -> None:
+        """Thread-safe: detach or re-attach JARVIS's floating 3D head."""
+        self._win._detach_head_sig.emit(bool(detached))
+
     def prompt_reconfig(self):
         """Thread-safe: show the API key setup overlay (e.g. after an auth error)."""
         self._win._ready = False
@@ -363,6 +402,32 @@ class JarvisUI:
             return dict(self._win.video_state())
         except Exception:
             return {}
+
+    # ── floating document reader ────────────────────────────────────────────
+    def show_document(self, title: str, kind: str, payload) -> None:
+        """Thread-safe: open a document in the floating holographic reader.
+
+        `kind` is "html", "markdown", "text", "code" (payload: str) or "pages"
+        (payload: list of PNG/JPEG bytes — rendered PDF pages, pictures). Build
+        the payload on the calling thread; only the display happens on Qt's."""
+        self._win._doc_open_sig.emit(str(title or ""), str(kind or "text"), payload)
+
+    def close_document(self) -> None:
+        """Thread-safe: close the document reader."""
+        self._win._doc_close_sig.emit()
+
+    def document_page(self, page: int, relative: bool = False) -> None:
+        """Thread-safe: go to a page (or move by `page` pages when relative)."""
+        self._win._doc_page_sig.emit(int(page), bool(relative))
+
+    def document_state(self) -> dict:
+        """{open, title, kind, pages} of the document reader, {} when closed."""
+        return dict(getattr(self._win, "_doc_info", {}) or {})
+
+    def on_video_ended(self, callback) -> None:
+        """Run `callback` (on the Qt thread) when a video plays to its end; None
+        clears it. Used by the folder playlist in actions/video_player.py."""
+        self._win._video_ended_cb = callback
 
     def start_camera_stream(self) -> None:
         """Thread-safe: start live camera feed in the full HUD area."""

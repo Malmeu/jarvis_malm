@@ -328,7 +328,9 @@ class Reactor3D:
             f.setWeight(QFont.Weight.Light)
             f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, max(2.0, round(r * 0.035)))
             p.setFont(f)
-            p.setPen(QPen(_with_alpha(white, 0.78 + 0.2 * min(1.0, amp * 2))))
+            # the name is text, not light: it follows the appearance
+            from gui.theme import C
+            p.setPen(QPen(_with_alpha(QColor(C.WHITE), 0.78 + 0.2 * min(1.0, amp * 2))))
             p.drawText(QRectF(cx - r * 1.6, float(ny[0]) + r * 0.10, r * 3.2, px * 1.8),
                        Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, name)
         p.restore()
